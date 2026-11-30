@@ -5,7 +5,7 @@
 /* ===== URL WEB APP GOOGLE APPS SCRIPT =====
    Tampal URL Web App (berakhir dengan /exec) DI ANTARA tanda petikan " " di bawah.
    Boleh tampal URL biasa (https://script.google.com/...) — TIDAK perlu atob / tukar kod. */
-var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyKAxFMelduo8erG1wcJx1WGu5cJ1-CP6vKVBiapaid4YBZBN0aNWvqJBHOmlUWxk8V/exec";
+var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxpdvDbAPk2tN0uLx_v2_YF3xSPkbz5raH0rrDC--NTPFBl_QU5lYEOZnCSHhBdBmi2/exec";
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -85,6 +85,15 @@ table.t tr:hover td{background:#faf6ec}
 .aib{margin-top:6px;font:600 11px/1 inherit;padding:6px 10px;border-radius:999px;border:1px solid var(--brand,#0f766e);background:transparent;color:var(--brand,#0f766e);cursor:pointer}.aib:disabled{opacity:.6;cursor:wait}
 select.tpsel{padding:6px;border-radius:8px;border:1px solid var(--line);font-weight:700;width:64px;text-align:center}
 select.tpsel.auto{animation:tpflash .75s ease-out}
+/* v31: select TP diwarnakan ikut nilai (palet --tp1..--tp6 yang sama seperti lencana TP) —
+   !important perlu kerana peraturan "paparan tajam" menetapkan background:#FFFFFF!important */
+select.tpsel.tp1{background:var(--tp1)!important;border-color:var(--tp1)!important;color:#fff!important}
+select.tpsel.tp2{background:var(--tp2)!important;border-color:var(--tp2)!important;color:#fff!important}
+select.tpsel.tp3{background:var(--tp3)!important;border-color:var(--tp3)!important;color:#4a3a00!important}
+select.tpsel.tp4{background:var(--tp4)!important;border-color:var(--tp4)!important;color:#fff!important}
+select.tpsel.tp5{background:var(--tp5)!important;border-color:var(--tp5)!important;color:#fff!important}
+select.tpsel.tp6{background:var(--tp6)!important;border-color:var(--tp6)!important;color:#fff!important}
+select.tpsel.tp0{background:#fff!important;border-color:#CBD5E1!important;color:var(--ink)!important}
 @keyframes tpflash{0%{box-shadow:0 0 0 0 rgba(201,150,43,.6)}100%{box-shadow:0 0 0 9px rgba(201,150,43,0)}}
 .tpx{margin-top:5px;font-size:10px;color:var(--muted);display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:center;white-space:nowrap}
 .tptag{font-size:9px;font-weight:800;letter-spacing:.5px;padding:1px 6px;border-radius:99px;background:var(--brand-soft);color:var(--brand)}
@@ -2041,7 +2050,9 @@ function tukarMp(kod, el){
 V.markah = () => {
   const mps=subjects(true); if(!S.mpSel || !mps.find(m=>m.KOD_MP===S.mpSel)) S.mpSel=(subjects()[0]||mps[0]||{}).KOD_MP;
   const mp=mps.find(m=>m.KOD_MP===S.mpSel); const cs=mp?comps(mp):[]; const st=students(); const dis=isAdmin()?'':'disabled';
-  const opt=v=>['',...Array.from({length:maxTP()},(_,i)=>i+1)].map(o=>`<option value="${o}" ${String(tpNum(v)||'')===String(o)?'selected':''}>${o?o:'–'}</option>`).join('');
+  // v31: warna pilihan TP (nilai sama seperti --tp1..--tp6 dalam :root) — supaya senarai juntai juga berwarna
+  const WARNA_TP={1:'#DC2626',2:'#EA580C',3:'#D97706',4:'#059669',5:'#0891B2',6:'#1D4ED8'};
+  const opt=v=>['',...Array.from({length:maxTP()},(_,i)=>i+1)].map(o=>`<option value="${o}" ${String(tpNum(v)||'')===String(o)?'selected':''}${o?` style="background:${WARNA_TP[o]};color:${o===3?'#4a3a00':'#fff'}"`:''}>${o?o:'–'}</option>`).join('');
   $('#view').innerHTML = head('Rekod Prestasi Murid','Isi TP bagi setiap bidang/komponen — TP keseluruhan dikira sendiri daripada purata bidang, dan masih boleh anda tukar.', isAdmin()?`<button class="btn pri" id="btnSimpanRekod" onclick="saveMarkah(this)">💾 Simpan Rekod</button>`:'')+lockNote()+
   `<div class="card" style="margin-bottom:16px"><div class="row"><div style="min-width:280px;flex:1"><label class="l">Mata pelajaran</label><select class="f" onchange="tukarMp(this.value,this)">
    ${mps.map(m=>`<option value="${m.KOD_MP}" ${m.KOD_MP===S.mpSel?'selected':''}>${esc(m.NAMA_MATA_PELAJARAN)}${String(m.AKTIF).toUpperCase()==='Y'?'':' (tidak aktif)'}</option>`).join('')}</select></div>
@@ -2103,6 +2114,16 @@ function tpAvg(tr){
   return {raw, tp:Math.max(1,Math.min(maxTP(),Math.round(raw)))};
 }
 function tpFmt(n){ return String(n.toFixed(2).replace(/\.?0+$/,'')); }
+/* v31: warna select TP ikut nilai — supaya guru kenal pasti TP sepintas lalu (palet sama seperti lencana TP) */
+function warnaTpSel(sel){
+  if(!sel) return;
+  const n=tpNum(sel.value)||0;
+  sel.classList.remove('tp0','tp1','tp2','tp3','tp4','tp5','tp6');
+  sel.classList.add('tp'+n);
+}
+function warnaTpSemua(root){
+  (root||document).querySelectorAll('select.tpsel').forEach(warnaTpSel);
+}
 function syncTP(tr, flash){
   const sel=tr.querySelector('select[data-k="TP_KESELURUHAN"]'); if(!sel) return;
   const a=tpAvg(tr), manual=tr.dataset.tpManual==='1';
@@ -2110,6 +2131,7 @@ function syncTP(tr, flash){
     const want=a?String(a.tp):'';
     if(sel.value!==want){ sel.value=want; if(flash){ sel.classList.remove('auto'); void sel.offsetWidth; sel.classList.add('auto'); } }
   }
+  warnaTpSel(sel); // v31: warna ikut nilai keseluruhan yang sedang dipaparkan
   const box=tr.querySelector('[data-tpx]'); if(!box) return;
   const purat = a?`purata ${tpFmt(a.raw)} → TP ${a.tp}`:'isi bidang dulu';
   box.innerHTML = manual
@@ -2124,11 +2146,13 @@ function bindTP(){
     tr.dataset.tpManual = (sel && tpNum(sel.value) && a && tpNum(sel.value)!==a.tp) ? '1' : '0';
     syncTP(tr);
   });
+  warnaTpSemua(tb); // v31: warnakan semua select TP (komponen + keseluruhan) semasa render
   tb.addEventListener('change', e=>{
     const el=e.target; if(!el || !el.dataset) return;
     const tr=el.closest('tr'); if(!tr) return;
     if(tpIsK(el.dataset.k)) syncTP(tr, true);
     else if(el.dataset.k==='TP_KESELURUHAN'){ tr.dataset.tpManual = el.value?'1':'0'; syncTP(tr); }
+    warnaTpSel(el); // v31: select yang baru ditukar terus bertukar warna
   });
 }
 function tpAuto(tr){ tr.dataset.tpManual='0'; syncTP(tr,true); kemasKiniButangSimpan(); }
