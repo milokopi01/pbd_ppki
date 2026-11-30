@@ -5,7 +5,7 @@
 /* ===== URL WEB APP GOOGLE APPS SCRIPT =====
    Tampal URL Web App (berakhir dengan /exec) DI ANTARA tanda petikan " " di bawah.
    Boleh tampal URL biasa (https://script.google.com/...) — TIDAK perlu atob / tukar kod. */
-var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyKAxFMelduo8erG1wcJx1WGu5cJ1-CP6vKVBiapaid4YBZBN0aNWvqJBHOmlUWxk8V/exec";
+var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxpdvDbAPk2tN0uLx_v2_YF3xSPkbz5raH0rrDC--NTPFBl_QU5lYEOZnCSHhBdBmi2/exec";
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -2566,6 +2566,60 @@ function fitSheets(root){
     if(h>SHEET_MAX_PX) el.style.zoom=String(Math.max(0.55, Math.floor(SHEET_MAX_PX/h*1000)/1000));
   });
 }
+/* ---------- Sijil: nama murid auto-muat dalam A4 (v30) ----------
+   Dahulu saiz fon nama hanya ikut bilangan aksara (>40 atau tidak) — nama
+   40 aksara dalam Fraunces 900 huruf besar (templat 3) masih melimpah keluar
+   A4. Sekarang lebar sebenar diukur dengan canvas (ikut fon yang betul-betul
+   dimuat — Great Vibes / Fraunces / fon gantian) dan saiz dikecilkan sehingga
+   muat dalam ruang .in sijil; lantai 20px, dan jika masih tidak muat, nama
+   dibenarkan balut dua baris supaya tidak sekali-kali melebihi A4. */
+function lebarTeksPx(teks, fon, lsPx){
+  try{
+    const cv=document.createElement('canvas');
+    const cx=cv.getContext('2d'); if(!cx||typeof cx.measureText!=='function') return -1;
+    cx.font=fon;
+    const w=cx.measureText(teks).width;
+    if(!(w>0)) return -1;
+    return w + Math.max(0, teks.length-1)*(lsPx||0); // letter-spacing antara aksara
+  }catch(e){ return -1; }
+}
+function lebarRuangNama(el){
+  const bekas=el.parentElement; // .in
+  let w=bekas?bekas.clientWidth:0;
+  if(!w){ const c=el.closest('.cert'); if(c&&c.clientWidth) w=c.clientWidth-88*96/25.4; } // .in: jidar 44mm kiri+kanan
+  if(!w) w=209*96/25.4; // sandaran: lebar A4 melintang 297mm tolak jidar .in
+  const cs=getComputedStyle(el);
+  const pad=(parseFloat(cs.paddingLeft)||0)+(parseFloat(cs.paddingRight)||0);
+  return Math.max(100, w-pad);
+}
+function muatNamaSijil(el){
+  if(!el||!el.textContent) return;
+  const cs=getComputedStyle(el);
+  const teks=el.textContent;
+  const keluarga=cs.fontFamily||"'Great Vibes', cursive";
+  const berat=cs.fontWeight||'400';
+  const ls=parseFloat(cs.letterSpacing)||0;
+  // Ukur semula dari saiz ASAS setiap kali (bukan saiz yang sudah dikecilkan) —
+  // jika fon web siap dimuat dan menjadi lebih sempit, nama boleh membesar semula.
+  let saiz=parseFloat(el.dataset.saizAsas)||parseFloat(cs.fontSize)||parseFloat(el.style.fontSize)||48;
+  if(!el.dataset.saizAsas) el.dataset.saizAsas=String(saiz);
+  const ruang=lebarRuangNama(el);
+  const MIN=20;
+  const fon=x=>`${berat} ${x}px ${keluarga}`;
+  let w=lebarTeksPx(teks, fon(saiz), ls);
+  if(w<0) return; // ukuran tidak tersedia — kekal saiz asal
+  if(w>ruang){
+    saiz=Math.max(MIN, Math.floor(saiz*ruang/w));
+    w=lebarTeksPx(teks, fon(saiz), ls);
+    if(w>ruang && saiz>MIN){ saiz=Math.max(MIN, Math.floor(saiz*ruang/w)); w=lebarTeksPx(teks, fon(saiz), ls); }
+  }
+  el.style.fontSize=saiz+'px';
+  // Nama amat panjang (masih tidak muat pada lantai 20px): benarkan balut dua baris.
+  el.style.whiteSpace=(w>ruang)?'normal':'nowrap';
+}
+function muatNamaSijilSemua(root){
+  (root||document).querySelectorAll('.cert .nm').forEach(muatNamaSijil);
+}
 const lapInc = () => S.lapInc || (S.lapInc = {subjek:true, prof:true, cert:true});
 V.laporan = () => {
   const st=students(); if(!S.stuSel||!st.find(s=>s.ID_MURID===S.stuSel)) S.stuSel=(st[0]||{}).ID_MURID; const s=st.find(x=>x.ID_MURID===S.stuSel);
@@ -2598,6 +2652,8 @@ V.laporan = () => {
    <p class="lock" style="margin:10px 0 0">${hintTxt}</p></div>
   <div style="overflow:auto"><div class="preview-scale"${(pg==='report'||pg==='subjek')?'':' style="transform-origin:top left"'}>${s?(pg==='subjek'?reportAllSubjekSM(s,true,S.subSel):pg==='prof'?profileHTML(s):pg==='cert'?certHTML(s):reportHTML(s,true)):'<div class="card empty">Tiada murid</div>'}</div></div>`;
   if(pg==='report'||pg==='subjek') fitSheets($('#view'));
+  muatNamaSijilSemua($('#view')); // v30: nama sijil auto-muat A4
+  if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>muatNamaSijilSemua($('#view'))); // ukur semula bila fon web siap dimuat
 };
 function editReportUlasan(){
   const editor=$('#reportUlEditor'); if(!editor||!isAdmin()) return;
@@ -2902,6 +2958,7 @@ function printDocs(kind, ids, onlyKod='ALL'){
       ? reportHTML(s)+(sm&&inc.subjek?reportAllSubjekSM(s,false,'ALL'):'')+(inc.prof?profileHTML(s):'')+(inc.cert?certHTML(s):'')
       : kind==='cert'?certHTML(s)+(S.withProf!==false?profileHTML(s):''):reportHTML(s)).join('');
   const pa=$('#printArea'); pa.style.cssText='display:block;position:absolute;left:-10000px;top:0;visibility:hidden'; // ukur saiz sebenar dahulu
+  muatNamaSijilSemua(pa); // v30: nama sijil auto-muat A4 sebelum cetak
   fitSheets(pa); pa.style.cssText='';
   let ps=document.getElementById('pageStyle'); if(!ps){ps=document.createElement('style');ps.id='pageStyle';document.head.appendChild(ps);}
   // pakej: laporan A4 menegak, spider chart & sijil A4 melintang dalam PDF yang sama
@@ -2914,7 +2971,7 @@ function printDocs(kind, ids, onlyKod='ALL'){
   window.addEventListener('afterprint', ()=>{ setTimeout(()=>{ if(window._origDocTitle) document.title=window._origDocTitle; }, 1000); }, {once:true});
   toast(`Menyediakan PDF: ${pdfName}`);
   // v29: cetak hanya selepas fon siap & susun atur stabil (dahulu 400ms tetap — cetakan boleh tidak lengkap)
-  const cetak=()=>{ requestAnimationFrame(()=>requestAnimationFrame(()=>window.print())); };
+  const cetak=()=>{ muatNamaSijilSemua(pa); requestAnimationFrame(()=>requestAnimationFrame(()=>window.print())); }; // v30: ukur semula selepas fon siap
   if(document.fonts && document.fonts.ready) document.fonts.ready.then(cetak); else cetak();
 }
 
