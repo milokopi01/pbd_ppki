@@ -5,7 +5,7 @@
 /* ===== URL WEB APP GOOGLE APPS SCRIPT =====
    Tampal URL Web App (berakhir dengan /exec) DI ANTARA tanda petikan " " di bawah.
    Boleh tampal URL biasa (https://script.google.com/...) — TIDAK perlu atob / tukar kod. */
-var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxcjwwWzYjgQb_rKTyXZcLYIwxIsnNRx5Wn8bMTvZ2NIm2YEWYuMBvXAICM1GiwZDwn/exec";
+var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxpdvDbAPk2tN0uLx_v2_YF3xSPkbz5raH0rrDC--NTPFBl_QU5lYEOZnCSHhBdBmi2/exec";
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -918,25 +918,39 @@ function showFatal(msg){
   Boot.hide(); const L=$('#loader'); L.style.display='grid';
   L.innerHTML=`<div class="card" style="max-width:540px;text-align:center"><h2>Tidak dapat sambung</h2><p>${esc(msg)}</p><p class="hint">Sila semak sambungan internet anda atau uji status Web App Apps Script di bawah. Jika masalah berterusan, WhatsApp Master Admin ${WASAP_ADMIN}.</p><div class="row" style="justify-content:center"><button class="btn pri" onclick="location.reload()">Cuba lagi</button>${URL_OK()?`<a class="btn sm" style="text-decoration:none" target="_blank" rel="noopener" href="${esc(API_URL)}?action=ping">🔍 Uji Pelayan</a>`:''}${helpWA()}</div></div>`;
 }
-async function load(){
+let _loadBerjalan=false, _loadTertunda=false;
+async function load(){ // v29: elak dua load() serentak (klik Muat semula dua kali); yang kedua beratur, bukan dibuang
+  if(_loadBerjalan){ _loadTertunda=true; return; }
+  _loadBerjalan=true;
+  try{ do{ _loadTertunda=false; await loadDalam(); }while(_loadTertunda); }
+  finally{ _loadBerjalan=false; }
+}
+async function loadDalam(){
   if(!URL_OK()) return showFatal('URL Web App tidak sah atau kosong. Buka index.html, cari baris var WEB_APP_URL = "..." di bahagian atas dan tampal URL Web App (berakhir /exec) di antara tanda petikan.');
   if(!S.token){ Boot.hide(); showAuth('login'); return; }
+  if(adaDrafBaris()){ Boot.hide(); jagaKeluar(()=>load(), null); return; } // v29: butang Segerak Semula / Muat semula tidak lagi buang draf (S1)
+  // v29: kelas/sekolah boleh bertukar semasa load berjalan (tukar kelas pantas) — respons
+  // lama mesti DIABAIKAN, bukan menimpa pilihan baharu pengguna (load baharu yang beratur akan ambil kelas semasa).
+  let kelasMinta=S.kelas, sekolahMinta=S.sekolah, peringkatMinta=S.peringkat, demoMinta=S.demo;
+  const masihSama=()=>S.kelas===kelasMinta && S.sekolah===sekolahMinta && S.peringkat===peringkatMinta && S.demo===demoMinta;
   // 1) Paparan segera: guna data simpanan terakhir sementara data terkini disedut di latar
   let shown=false;
   if(Boot.isActive()){
     const c=readCache();
-    if(c){ S.data=c; await Boot.done(450); $('#loader').style.display='none'; render(); shown=true; }
+    if(c){ S.data=c; await Boot.done(300); if(!masihSama()) return; $('#loader').style.display='none'; render(); shown=true; }
   } else if(S.data){ shown=true; }
   const before = shown ? sig(S.data) : '';
   if(shown) syncing(true);
   try{
     let j = await post({action:'getAll',emel:S.emel,token:S.token,kelas:S.kelas,sekolah:S.sekolah,peringkat:S.peringkat,demo:S.demo});
-    if(!j.ok && S.kelas && /tidak dijumpai/i.test(j.error)){ S.kelas=''; j = await post({action:'getAll',emel:S.emel,token:S.token,kelas:'',sekolah:S.sekolah,peringkat:S.peringkat,demo:S.demo}); }
+    if(masihSama() && !j.ok && S.kelas && /tidak dijumpai/i.test(j.error)){ S.kelas=''; kelasMinta=''; j = await post({action:'getAll',emel:S.emel,token:S.token,kelas:'',sekolah:S.sekolah,peringkat:S.peringkat,demo:S.demo}); }
     if(!j.ok && /sesi tamat|log masuk/i.test(j.error)){ if(shown) syncing(false); Boot.hide(); logout(true); toast(j.error,true); return; }
     if(!j.ok) throw new Error(j.error);
     if(j.locked){ if(shown) syncing(false); Boot.hide(); showPaywall(j.langganan, j.guru); return; }
+    if(!masihSama()){ if(shown) syncing(false); return; } // pilihan sudah bertukar — load baharu yang beratur akan ambil kelas semasa
     setData(j.data);
   }catch(e){
+    if(!masihSama()){ if(shown) syncing(false); return; } // gagal untuk kelas lama — load baharu sedang berjalan
     const isNet = !navigator.onLine || /fetch|network|load failed/i.test(String(e&&e.message||''));
     const msg = isNet ? 'Mod luar talian: memaparkan data simpanan terakhir.' : ('Gagal segerak pelayan: ' + (e&&e.message||e));
     if(shown){ syncing(false); toast(msg, true); return; }
@@ -947,16 +961,18 @@ async function load(){
   if(shown){
     syncing(false);
     if(sig(S.data)===before) return; // tiada perubahan -> tiada paparan semula (lebih lancar)
-    const ae=document.activeElement, sibuk=$('#modal').classList.contains('show') || (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && ae.closest('#view'));
+    const ae=document.activeElement, sibuk=adaBelumSimpan() || $('#modal').classList.contains('show') || (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && ae.closest('#view')); // v29: draf belum simpan juga dikira sibuk (fokus pada butang pun masih draf)
     if(sibuk) toast('Data terkini diterima. Tekan ⟳ Muat semula selepas selesai mengedit.'); else render();
     return;
   }
-  await Boot.done(600);
+  await Boot.done(400);
+  if(!masihSama()) return; // pilihan bertukar semasa animasi — jangan papar data kelas lama
   $('#loader').style.display='none'; render();
 }
 /* Panggilan pelayan dengan had masa: jika Apps Script lambat / tergantung, cuba sekali lagi
    kemudian papar ralat — skrin loading tidak lagi tersekat selama-lamanya. */
-const POST_TIMEOUT = 60000;
+const POST_TIMEOUT = 30000; // v29: 30 saat sudah melebihi cold start + simpan biasa; sebelum ini 60s x 2 cubaan = 121.5s menunggu
+const TANPA_CUBA_SEMULA = ['hantarBayaran', 'ciptaBilFPX', 'createKelas', 'daftar', 'kemaskiniLangganan']; // v29: tindakan tidak-idempoten — cuba semula boleh gandakan rekod
 async function post1(body, ms){
   const ac = ('AbortController' in window) ? new AbortController() : null;
   const t = ac ? setTimeout(()=>ac.abort(), ms) : 0;
@@ -975,6 +991,7 @@ async function post(body){
   try{ return await post1(body, POST_TIMEOUT); }
   catch(e){
     if(body && body.action==='hadir') throw e; // isyarat kehadiran: tidak perlu cuba semula
+    if(body && TANPA_CUBA_SEMULA.indexOf(body.action) > -1) throw e; // v29: jangan cuba semula tindakan tidak-idempoten — hasil cubaan pertama tidak diketahui, ulangan boleh gandakan rekod bayaran / kelas / akaun
     if(/timeout|fetch|network|load failed/i.test(e.message)){ await new Promise(r=>setTimeout(r,1500)); return post1(body, POST_TIMEOUT); }
     throw e;
   }
@@ -984,21 +1001,22 @@ async function api(action, payload={}){
   if(!isLoggedIn()){ askLogin(); throw new Error('Perlu log masuk'); }
   if(isReadOnly()){ throw new Error('Mod Contoh adalah paparan sahaja. Hanya Master Admin boleh mengedit data contoh.'); }
   syncing(true); let j;
-  try{ j = await post({action,emel:S.emel,token:S.token,kelas:S.kelas,sekolah:S.sekolah,peringkat:S.peringkat,demo:S.demo,...payload}); } finally { syncing(false); }
+  const tAmaran=setTimeout(()=>toast('Masih berhubung dengan pelayan… sila tunggu sebentar'),8000); // v29: maklumkan pengguna bila pelayan perlahan, bukan senyap 30 saat
+  try{ j = await post({action,emel:S.emel,token:S.token,kelas:S.kelas,sekolah:S.sekolah,peringkat:S.peringkat,demo:S.demo,...payload}); } finally { clearTimeout(tAmaran); syncing(false); }
   if(!j.ok){ if(/sesi tamat/i.test(j.error)){ logout(true); } throw new Error(j.error); }
   if(j.token){ S.token=j.token; localStorage.setItem('pbd_token',j.token); }
-  if(j.data) setData(j.data);
+  if(j.data){ const kA=j.data.kelasAktif, kAid=kA&&(kA.ID_KELAS||kA); if(!kAid || !S.kelas || kAid===S.kelas) setData(j.data); } // v29: jangan timpa kelas semasa dengan data kelas lama (simpan selesai selepas tukar kelas)
   return j;
 }
 function setData(d){
   S.data=d; S.kelas = d.kelasAktif ? d.kelasAktif.ID_KELAS : ''; localStorage.setItem('pbd_kelas',S.kelas);
   S.peringkat = String(d.peringkat || (d.guru&&d.guru.PERINGKAT) || (d.tetapan&&d.tetapan.PERINGKAT) || 'RENDAH').toUpperCase(); localStorage.setItem('pbd_peringkat',S.peringkat);
   if(d.guru && d.guru.MASTER){ S.sekolah = (d.tetapan&&d.tetapan.KOD_SEKOLAH)||''; localStorage.setItem('pbd_sekolah',S.sekolah); }
-  try{ localStorage.setItem(cacheKey(S.kelas), JSON.stringify(d)); localStorage.setItem(cacheKey(''), JSON.stringify(d)); }catch(e){}
+  try{ localStorage.setItem(cacheKey(S.kelas), JSON.stringify(d)); }catch(e){} // v29: tulis sekali sahaja — salinan kunci '' tidak pernah dibaca (readCache guna cacheKey(S.kelas))
 }
 async function switchKelas(id, el){
   if(!id || id===S.kelas) return;
-  const terus=async()=>{ S.kelas=id; S.stuSel=null; S.mpSel=null; localStorage.setItem('pbd_kelas',id); showLoading(); await load(); };
+  const terus=async()=>{ S.kelas=id; S.stuSel=null; S.mpSel=null; S.subEdit={}; localStorage.setItem('pbd_kelas',id); showLoading(); await load(); }; // v29: S.subEdit dikosongkan (S6)
   if(adaBelumSimpan()){ jagaKeluar(terus, ()=>{ if(el) el.value=S.kelas; }); return; }
   await terus();
 }
@@ -1009,7 +1027,7 @@ async function switchSekolah(kod, per, el){ // Master Admin: buka data sekolah l
   if(!per){ const sk=(S.data&&S.data.senaraiSekolah||[]).find(x=>x.KOD===kod); per=sk?sk.PERINGKAT:'RENDAH'; }
   per=String(per||'RENDAH').toUpperCase();
   if(!kod || (kod===T().KOD_SEKOLAH && per===peringkatAktif())) return;
-  const terus=async()=>{ S.sekolah=kod; S.peringkat=per; S.kelas=''; S.stuSel=null; S.mpSel=null;
+  const terus=async()=>{ S.sekolah=kod; S.peringkat=per; S.kelas=''; S.stuSel=null; S.mpSel=null; S.subEdit={}; // v29: S.subEdit dikosongkan (S6)
   localStorage.setItem('pbd_sekolah',kod); localStorage.setItem('pbd_peringkat',per); localStorage.removeItem('pbd_kelas');
   showLoading(); await load(); };
   if(adaBelumSimpan()){ jagaKeluar(terus, ()=>{ if(el) el.value=peringkatAktif()+'|'+T().KOD_SEKOLAH; }); return; }
@@ -1029,9 +1047,17 @@ function kelasPicker(){
   return `<select class="f" style="margin:6px 0 10px;font-weight:700" onchange="switchKelas(this.value,this)">${years.map(y=>`<optgroup label="Sesi ${esc(y)}">${ks.filter(k=>String(k.SESI)===y).map(k=>`<option value="${esc(k.ID_KELAS)}" ${k.ID_KELAS===S.kelas?'selected':''}>${esc(kelasLabel(k))}${String(k.STATUS).toUpperCase()==='ARKIB'?' (arkib)':''}</option>`).join('')}</optgroup>`).join('')}</select>`;
 }
 async function run(btn, fn, okMsg){
+  // v29: rakam keadaan DOM sebelum simpan; jika pengguna menyunting semasa simpan berjalan,
+  // jangan render (suntingan baharu akan hilang). Pulangkan hasil supaya pemanggil tahu gagal/berjaya.
+  const snapSebelum=snapSemasa();
   const old = btn && btn.innerHTML; if(btn){btn.disabled=true;btn.innerHTML='⏳ Menyimpan…';}
-  try{ await fn(); toast(okMsg||'Berjaya disimpan ✓'); render(); }
-  catch(e){ toast(e.message,true); }
+  try{
+    const r=await fn(); toast(okMsg||'Berjaya disimpan ✓');
+    const kini=snapSemasa();
+    if((snapSebelum && kini && JSON.stringify(kini)===JSON.stringify(snapSebelum)) || !adaBelumSimpan()) render();
+    return (r===undefined?true:r);
+  }
+  catch(e){ toast(e.message,true); return false; }
   finally{ if(btn){btn.disabled=false;btn.innerHTML=old;} }
 }
 
@@ -1066,7 +1092,7 @@ function authForm(mode){
    ${master?'':`<a href="#" class="alink" onclick="showAuth('master');return false">🛡 Log masuk Master Admin</a>`}`;
 }
 function showAuth(mode){
-  closeModal();
+  closeModal(); _navTertunda=null; _snapBelumSimpan=null; // v29: bersihkan tindakan modal yang tertunda (S2) — jika tidak, navigasi boleh beku senyap selepas sesi tamat
   Boot.hide(); syncN=0; $('#sync').classList.remove('show');
   const L=$('#loader'); L.style.display='grid';
   L.innerHTML=HOLO()+`<div class="authc">${authForm(mode)}</div>`;
@@ -1132,6 +1158,7 @@ async function doAuth(mode, btn){
 }
 function logout(paksa){
   if(!paksa && adaBelumSimpan()){ jagaKeluar(()=>logout(true)); return; }
+  _navTertunda=null; _snapBelumSimpan=null; S.subEdit={}; S.stuSel=null; S.mpSel=null; // v29: bersihkan draf laporan + tindakan modal yang tertunda (S2/S6)
   if(expTimer){ clearInterval(expTimer); expTimer=null; } const es=$('#expStrip'); if(es) es.style.display='none';
   try{ Object.keys(localStorage).filter(k=>k.startsWith('pbd_cache')).forEach(k=>localStorage.removeItem(k)); }catch(e){}
   if(S.emel===MASTER_EMEL){ S.emel=''; localStorage.removeItem('pbd_emel'); }
@@ -1147,7 +1174,17 @@ const T = () => S.data.tetapan;
 const students = () => S.data.murid.filter(m=>String(m.AKTIF||'YA').toUpperCase()!=='TIDAK').sort((a,b)=>(+a.BIL||999)-(+b.BIL||999));
 const subjects = (all) => S.data.mp.filter(m=>all||String(m.AKTIF).toUpperCase()==='Y').sort((a,b)=>(+a.SUSUNAN||99)-(+b.SUSUNAN||99));
 const comps = mp => String(mp['KOMPONEN (dipisah | )']||'').split('|').map(s=>s.trim()).filter(Boolean);
-const mk = (id,kod) => S.data.markah.find(x=>x.ID_MURID===id && x.KOD_MP===kod);
+// v29: indeks Map untuk carian markah — Papan Pemuka / Analisis dahulu O(S*M*R) kerana
+// mk() ialah find linear yang dipanggil dalam gelung bersarang; kini O(1) setiap carian.
+let _mkMap=null, _mkData=null, _mkN=-1;
+function mk(id,kod){
+  if(!S.data || !S.data.markah) return undefined;
+  if(_mkMap===null || _mkData!==S.data || _mkN!==S.data.markah.length){
+    _mkMap=new Map(); (S.data.markah||[]).forEach(x=>_mkMap.set(x.ID_MURID+'|'+x.KOD_MP, x));
+    _mkData=S.data; _mkN=S.data.markah.length;
+  }
+  return _mkMap.get(id+'|'+kod);
+}
 const tpNum = v => { const n=parseInt(String(v??'').replace(/\D/g,''),10); return n>=1&&n<=6?n:0; };
 const tpBadge = v => { const n=tpNum(v); return `<span class="tp tp${n}">${n?'TP '+n:'–'}</span>`; };
 const isTengah = () => /PERTENGAHAN/i.test(T().PELAPORAN||'');
@@ -1215,14 +1252,17 @@ const HADIR_SID = sessionStorage.getItem('pbd_sid') || (()=>{ const s=Math.rando
 const HADIR_PAGES = ['murid','markah','ulasan','kelas','mp','tafsiran','tetapan','akaun']; // halaman yang boleh mengubah data
 const hadirPage = () => (S.token && HADIR_PAGES.includes(S.view)) ? (S.sekolah||'')+'|'+(S.kelas||'')+'|'+S.view : '';
 let hadirLast='', hadirTimer=null, hadirNama='';
+let _hadirJalan=false; // v29: elak POST hadir bertindih bila satu panggilan tergantung >20 saat
 async function hadir(force){
   const page=hadirPage(); if(!force && page===hadirLast && hadirTimer) return; hadirLast=page;
   clearTimeout(hadirTimer); hadirTimer=setTimeout(()=>hadir(true), 20000);
   if(!S.token || document.hidden) { if(!page) showHadir([]); return; }
+  if(_hadirJalan) return; _hadirJalan=true;
   try{
     const j=await post({action:'hadir',emel:S.emel,token:S.token,sekolah:S.sekolah,peringkat:S.peringkat,sid:HADIR_SID,page});
     if(j.ok && hadirPage()===page) showHadir(j.lain||[]);
   }catch(e){}
+  finally{ _hadirJalan=false; }
 }
 function showHadir(lain){
   let el=$('#hadirBar');
@@ -1246,7 +1286,7 @@ const lockNote = () => isAdmin()?'':(isReadOnly()?`<p class="lock">🔒 <b>Mod C
 async function openDemo(kod){
   kod=String(kod||'').toUpperCase(); if(!kod) return;
   if(S.demo===kod && S.data && S.data.isDemo) return;
-  const terus=async()=>{ S.demo=kod; S.kelas=''; S.stuSel=null; S.mpSel=null; S.subSel='ALL';
+  const terus=async()=>{ S.demo=kod; S.kelas=''; S.stuSel=null; S.mpSel=null; S.subSel='ALL'; S.subEdit={}; // v29: S.subEdit dikosongkan (S6)
   sessionStorage.setItem('pbd_demo',kod); localStorage.removeItem('pbd_kelas');
   showLoading(); await load(); };
   if(adaBelumSimpan()){ jagaKeluar(terus); return; }
@@ -1254,7 +1294,7 @@ async function openDemo(kod){
 }
 async function exitDemo(){
   if(!S.demo) return;
-  const terus=async()=>{ S.demo=''; S.kelas=''; S.stuSel=null; S.mpSel=null; S.subSel='ALL';
+  const terus=async()=>{ S.demo=''; S.kelas=''; S.stuSel=null; S.mpSel=null; S.subSel='ALL'; S.subEdit={}; // v29: S.subEdit dikosongkan (S6)
   sessionStorage.removeItem('pbd_demo'); localStorage.removeItem('pbd_kelas');
   showLoading(); await load(); };
   if(adaBelumSimpan()){ jagaKeluar(terus); return; }
@@ -1910,7 +1950,22 @@ function tangkapSnap(){ _snapBelumSimpan=snapSemasa(); kemasKiniButangSimpan(); 
 function adaBelumSimpan(){
   if(!_snapBelumSimpan) return false;
   const kini=snapSemasa(); if(!kini) return false;
+  // v29: bila S.mpSel sudah jadi null (tukar kelas sedang berjalan), abaikan medan mp —
+  // jika tidak, setiap tukar kelas berturut-turut disangka kotor (mp:null vs 'BM').
+  if(kini.mp===null && _snapBelumSimpan.view==='markah'){
+    return JSON.stringify(kini.rows)!==JSON.stringify(_snapBelumSimpan.rows) || (kini.guru??null)!==(_snapBelumSimpan.guru??null);
+  }
   return JSON.stringify(kini)!==JSON.stringify(_snapBelumSimpan);
+}
+// v29: semak draf untuk pengawal load() — abaikan S.mpSel kerana switchKelas /
+// switchSekolah / openDemo sudah menetapkannya ke null SEBELUM memanggil load();
+// tanpa pengecualian ini, setiap tukar kelas yang bersih disangka kotor (mp:null vs 'BM').
+function adaDrafBaris(){
+  if(!_snapBelumSimpan) return false;
+  const kini=snapSemasa(); if(!kini) return false;
+  if(JSON.stringify(kini.rows)!==JSON.stringify(_snapBelumSimpan.rows)) return true;
+  if(_snapBelumSimpan.view==='markah' && (kini.guru??null)!==(_snapBelumSimpan.guru??null)) return true;
+  return false;
 }
 function kotorSelainGuru(){
   if(!_snapBelumSimpan || _snapBelumSimpan.view!=='markah') return false;
@@ -1955,14 +2010,19 @@ async function simpanDanTerus(btn){
   const p=_navTertunda; if(!p) return closeModal();
   if(btn){ btn.disabled=true; btn.textContent='⏳ Menyimpan…'; }
   try{
+    let okSimpan=true;
     if(S.view==='markah'){
       const g=namaGuruMpSemasa();
-      if(g&&g.berubah) await api('saveMP',{data:{KOD_MP:g.mp.KOD_MP, NAMA_GURU_MP:g.nama}});
-      await saveMarkah(btn);
+      if(g&&g.berubah){ const jMp=await api('saveMP',{data:{KOD_MP:g.mp.KOD_MP, NAMA_GURU_MP:g.nama}}); if(jMp&&jMp.ringan) gabungGuruMp(g.mp.KOD_MP, g.nama); }
+      const r=await saveMarkah(btn); if(r===false) okSimpan=false;
     }else if(S.view==='ulasan'){
-      await saveUl(btn);
+      const r=await saveUl(btn); if(r===false) okSimpan=false;
     }else throw new Error('Tiada rekod untuk disimpan');
-    if(adaBelumSimpan()) throw new Error('Simpanan tidak dapat disahkan — semak sambungan internet dan cuba lagi.');
+    if(!okSimpan) throw new Error('Simpanan tidak dapat disahkan — semak sambungan internet dan cuba lagi.');
+    if(adaBelumSimpan()){ // v29: simpan berjaya, tetapi pengguna menyunting lagi semasa simpan berjalan — jangan teruskan (suntingan itu akan hilang), beritahu dengan jujur
+      toast('Disimpan ✓ — tetapi ada suntingan baharu semasa menyimpan. Tekan Simpan & teruskan sekali lagi.', true);
+      _navTertunda=p; if(btn){ btn.disabled=false; btn.textContent='💾 Simpan & teruskan'; } return;
+    }
     _navTertunda=null; closeModal();
     p.fn();
   }catch(e){
@@ -2006,6 +2066,9 @@ V.markah = () => {
    Rekod Prestasi, senarai Mata Pelajaran dan Laporan (SM) ikut berubah. */
 async function saveGuruMp(btn){
   const inp=$('#mpGuruNama'); if(!inp) return;
+  // v29: S.mpSel boleh jadi null seketika semasa tukar kelas (load belum siap) — pulihkan
+  // daripada mata pelajaran yang sedang dipilih pada paparan, supaya Simpan tidak mati begitu sahaja.
+  if(!S.mpSel){ const v=(document.querySelector('#view select.f')||{}).value; if(v) S.mpSel=v; }
   const mp=subjects(true).find(m=>m.KOD_MP===S.mpSel);
   if(!mp) return toast('Tiada mata pelajaran dipilih',true);
   if(!S.kelas) return toast('Tiada kelas dibuka — pilih kelas dahulu',true);
@@ -2019,11 +2082,14 @@ async function saveGuruMp(btn){
   // Simpan TP dahulu (tanpa render), kemudian nama guru, baru muat semula sekali.
   const adaTp=kotorSelainGuru();
   const old=btn&&btn.innerHTML; if(btn){ btn.disabled=true; btn.innerHTML='⏳ Menyimpan…'; }
+  const snapSebelum=snapSemasa(); // v29: jangan render jika pengguna menyunting semasa simpan berjalan
   try{
-    if(adaTp) await api('saveMarkah',{kod:S.mpSel,rows:kumpulBarisMarkah()});
-    await api('saveMP',{data:{KOD_MP:mp.KOD_MP, NAMA_GURU_MP:nama}});
-    toast('Guru '+mp.NAMA_MATA_PELAJARAN+' untuk kelas '+T().KELAS+' ditukar kepada '+nama+' ✓'+(adaTp?' (perubahan TP turut disimpan)':''));
-    render();
+    let rowsTp=null;
+    if(adaTp){ rowsTp=kumpulBarisMarkah(); const jM=await api('saveMarkah',{kod:S.mpSel,rows:rowsTp}); if(jM&&jM.ringan) gabungMarkah(rowsTp,S.mpSel); }
+    const jMp=await api('saveMP',{data:{KOD_MP:mp.KOD_MP, NAMA_GURU_MP:nama}}); if(jMp&&jMp.ringan) gabungGuruMp(mp.KOD_MP, nama);
+    const kini=snapSemasa(), berubahSemasa=snapSebelum && kini && JSON.stringify(kini)!==JSON.stringify(snapSebelum);
+    if(!berubahSemasa) render();
+    toast('Guru '+mp.NAMA_MATA_PELAJARAN+' untuk kelas '+T().KELAS+' ditukar kepada '+nama+' ✓'+(adaTp?' (perubahan TP turut disimpan)':'')+(berubahSemasa?' — ada suntingan baharu yang belum disimpan, tekan Simpan Rekod.':''));
   }catch(e){ toast(e.message,true); }
   finally{ if(btn){ btn.disabled=false; btn.innerHTML=old; } }
 }
@@ -2202,7 +2268,7 @@ async function aiUlSemua(btn){
   const ada=rows.filter(tr=>tr.querySelector('[data-k="ULASAN_GURU_MP"]').value.trim()).length;
   if(ada && !confirm(`${ada} ulasan sedia ada akan diganti dengan ulasan AI baharu (maksimum ${hadAI()} patah perkataan).\nUlasan hanya disimpan selepas anda tekan "Simpan Rekod". Teruskan?`)) return;
   btn.disabled=true; let ok=0;
-  for(const [i,tr] of rows.entries()){ btn.textContent=`⏳ ${i+1}/${rows.length}`; try{ await aiUlRow(tr); ok++; }catch(e){ toast('✗ '+e.message); if(/AI-(0[1245]|401|403|404|429)/.test(e.message)) break; } }
+  for(const [i,tr] of rows.entries()){ if(!tr.isConnected) break; btn.textContent=`⏳ ${i+1}/${rows.length}`; try{ await aiUlRow(tr); ok++; }catch(e){ toast('✗ '+e.message); if(/AI-(0[1245]|401|403|404|429)|timeout|fetch|network|load failed/i.test(e.message)) break; } } // v29: berhenti bila rangkaian/AI tergantung (dahulu teruskan ke murid seterusnya) & bila pengguna sudah bernavigasi
   btn.disabled=false; btn.textContent='✨ AI ulasan semua'; kemasKiniButangSimpan(); toast(`${ok} ulasan AI dijana — semak & tekan Simpan Rekod`);
 }
 function autoTP(){
@@ -2220,9 +2286,30 @@ function kumpulBarisMarkah(){
     return o;
   }).filter(o=>Object.entries(o).some(([k,v])=>k!=='ID_MURID'&&v!=='') || mk(o.ID_MURID,S.mpSel));
 }
+/* ---------- v29: gabung respons RINGAN ke dalam data setempat ----------
+   Backend kini pulangkan {ringan:true} tanpa getAll_ penuh untuk saveMarkah /
+   saveUlasanKelas / saveMP (nama guru sahaja). Nilai yang baru disimpan digabung
+   ke dalam S.data supaya paparan selepas render menunjukkan nilai baharu tanpa
+   perlu muat turun semula keseluruhan dataset. */
+function gabungMarkah(rows, kod){
+  if(!S.data) return; S.data.markah=S.data.markah||[];
+  (rows||[]).forEach(r=>{
+    const ada=S.data.markah.find(x=>x.ID_MURID===r.ID_MURID && x.KOD_MP===kod);
+    if(ada){ Object.keys(r).forEach(k=>{ ada[k]=r[k]; }); ada.KOD_MP=kod; }
+    else { const o=Object.assign({},r); o.KOD_MP=kod; S.data.markah.push(o); }
+  });
+}
+function gabungUlasan(rows){
+  if(!S.data) return;
+  (rows||[]).forEach(r=>{ const m=(S.data.murid||[]).find(x=>String(x.ID_MURID)===String(r.ID_MURID)); if(m) m.ULASAN_GURU_KELAS=r.ULASAN_GURU_KELAS; });
+}
+function gabungGuruMp(kodMp, nama){
+  if(!S.data) return;
+  const m=(S.data.mp||[]).find(x=>String(x.KOD_MP)===String(kodMp)); if(m) m.NAMA_GURU_MP=nama;
+}
 function saveMarkah(btn){
   const rows=kumpulBarisMarkah();
-  return run(btn,()=>api('saveMarkah',{kod:S.mpSel,rows}),'Rekod prestasi disimpan ✓');
+  return run(btn, async()=>{ const j=await api('saveMarkah',{kod:S.mpSel,rows}); if(j&&j.ringan) gabungMarkah(rows,S.mpSel); return j; },'Rekod prestasi disimpan ✓');
 }
 
 /* ---------- Ulasan guru kelas ---------- */
@@ -2234,7 +2321,7 @@ V.ulasan = () => {
   tangkapSnap();
 };
 function kumpulBarisUlasan(){ return [...document.querySelectorAll('#tbU tbody tr')].map(tr=>({ID_MURID:tr.dataset.id,ULASAN_GURU_KELAS:tr.querySelector('textarea').value.trim()})); }
-function saveUl(btn){ const rows=kumpulBarisUlasan(); return run(btn,()=>api('saveUlasanKelas',{rows}),'Ulasan disimpan ✓'); }
+function saveUl(btn){ const rows=kumpulBarisUlasan(); return run(btn, async()=>{ const j=await api('saveUlasanKelas',{rows}); if(j&&j.ringan) gabungUlasan(rows); return j; },'Ulasan disimpan ✓'); }
 
 /* ---------- Laporan murid ---------- */
 function reportHTMLSM(s, editable=false){
@@ -2389,6 +2476,24 @@ function cancelSubEd(btn){
   w.querySelector('.ed-box').hidden=true; w.querySelector('.ed-val').hidden=false; w.querySelector('.ed-btn').hidden=false;
   const st=w.querySelector('.py-status'); if(st) st.textContent='';
 }
+/* ---------- v29 (S7): editor Laporan yang sedang dibuka tidak hilang bila render ----------
+   Sebelum sebarang render() dari simpan Laporan, tangkap nilai editor yang masih
+   terbuka (penyataan .py + medan .ed-wrap), kemudian buka semula selepas render. */
+function drafLaporanTerbuka(kecualiEk){
+  const d=[];
+  document.querySelectorAll('.py-editor:not([hidden]) textarea').forEach(ta=>{ const b=ta.closest('.py'); if(b) d.push({t:'py', kod:b.dataset.kod, v:ta.value}); });
+  document.querySelectorAll('.ed-wrap .ed-box:not([hidden]) textarea, .ed-wrap .ed-box:not([hidden]) input').forEach(inp=>{ const w=inp.closest('.ed-wrap'); if(w && w.dataset.ek!==kecualiEk) d.push({t:'ed', ek:w.dataset.ek, v:inp.value}); });
+  return d;
+}
+function pulihDrafLaporan(d){
+  (d||[]).forEach(x=>{
+    if(x.t==='py'){
+      document.querySelectorAll('.py[data-kod="'+x.kod+'"]').forEach(b=>{ const ed=b.querySelector('.py-editor'); if(!ed) return; const tx=b.querySelector('.py-text'), bn=b.querySelector('.py-btn'); if(tx) tx.hidden=true; if(bn) bn.hidden=true; ed.hidden=false; const ta=ed.querySelector('textarea'); if(ta) ta.value=x.v; });
+    }else if(x.t==='ed'){
+      document.querySelectorAll('.ed-wrap[data-ek="'+x.ek+'"]').forEach(w=>{ S.subEdit=S.subEdit||{}; S.subEdit[x.ek]=x.v; const box=w.querySelector('.ed-box'); if(!box) return; const vl=w.querySelector('.ed-val'), bn=w.querySelector('.ed-btn'); if(vl) vl.hidden=true; if(bn) bn.hidden=true; box.hidden=false; const inp=box.querySelector('textarea,input'); if(inp) inp.value=x.v; });
+    }
+  });
+}
 async function applySubEd(btn, saveToSheet){
   const w=btn.closest('.ed-wrap'), key=w.dataset.ek, stuId=w.dataset.stu, kod=w.dataset.kod, field=w.dataset.field;
   const inp=w.querySelector('textarea,input'), val=inp.value.trim(), status=w.querySelector('.py-status');
@@ -2401,7 +2506,8 @@ async function applySubEd(btn, saveToSheet){
       if(status) status.textContent='Sedang menyimpan ulasan ke Google Sheet…';
       try{
         const row=Object.assign({},rec); delete row._row; row.ID_MURID=stuId; row.ULASAN_GURU_MP=val;
-        await api('saveMarkah',{kod,rows:[row]});
+        const j=await api('saveMarkah',{kod,rows:[row]}); if(j&&j.ringan) gabungMarkah([row],kod);
+        delete S.subEdit[key]; // v29: Sheet kini sumber kebenaran — buang tindihan draf supaya suntingan kemudian di Rekod Prestasi tidak ditindih nilai lama
         toast('Ulasan guru mata pelajaran disimpan ke Google Sheet ✓');
       }catch(e){
         btn.disabled=false; btn.innerHTML=old;
@@ -2412,7 +2518,7 @@ async function applySubEd(btn, saveToSheet){
   } else {
     toast('Teks dikemas kini untuk pratonton & cetakan PDF ✓');
   }
-  render();
+  const draf=drafLaporanTerbuka(key); render(); pulihDrafLaporan(draf); // v29: editor lain yang sedang dibuka tidak hilang
 }
 function reportAllSubjekSM(s, editable=false, onlyKod='ALL'){
   const rows=reportRows(s).filter(x=>onlyKod==='ALL' || x.mp.KOD_MP===onlyKod);
@@ -2511,11 +2617,13 @@ async function saveReportUlasan(btn){
   const controls=[...document.querySelectorAll('#view button,#view select,#nav button,#who select')];
   const disabled=controls.map(el=>el.disabled); controls.forEach(el=>el.disabled=true); field.disabled=true;
   btn.innerHTML='⏳ Menyimpan…'; $('#reportUlStatus').textContent='Sedang menyimpan ke Google Sheet…';
+  const draf=drafLaporanTerbuka(); // v29: editor penyataan lain yang sedang dibuka tidak hilang
   try{
     const j=await api('saveUlasanKelas',{rows:[{ID_MURID:id,ULASAN_GURU_KELAS:value}]});
-    const saved=j.data&&j.data.murid.find(s=>String(s.ID_MURID)===String(id));
+    if(j&&j.ringan) gabungUlasan([{ID_MURID:id,ULASAN_GURU_KELAS:value}]);
+    const saved=j.data?j.data.murid.find(s=>String(s.ID_MURID)===String(id)):(S.data.murid||[]).find(s=>String(s.ID_MURID)===String(id));
     if(!saved||String(saved.ULASAN_GURU_KELAS||'')!==value) throw new Error('Simpanan belum dapat disahkan. Cuba simpan semula.');
-    render(); toast('Ulasan berjaya disimpan ke Google Sheet ✓');
+    render(); pulihDrafLaporan(draf); toast('Ulasan berjaya disimpan ke Google Sheet ✓');
   }catch(e){
     const status=$('#reportUlStatus'); if(status) status.textContent='Tidak berjaya disimpan: '+e.message;
     toast(e.message,true);
@@ -2545,11 +2653,14 @@ async function savePy(btn){
   const controls=[...document.querySelectorAll('#view button,#view select,#view textarea,#nav button,#who select')];
   const disabled=controls.map(el=>el.disabled); controls.forEach(el=>el.disabled=true);
   btn.innerHTML='⏳ Menyimpan…'; status.textContent='Sedang menyimpan ke Google Sheet…';
+  const draf=drafLaporanTerbuka(); // v29: editor penyataan lain yang sedang dibuka tidak hilang
   try{
     const j=await api('saveMarkah',{kod,rows:[row]});
-    const saved=j.data&&(j.data.markah||[]).find(x=>String(x.ID_MURID)===String(id)&&String(x.KOD_MP)===String(kod));
+    if(j&&j.ringan) gabungMarkah([row],kod);
+    const saved=j.data?(j.data.markah||[]).find(x=>String(x.ID_MURID)===String(id)&&String(x.KOD_MP)===String(kod)):mk(id,kod);
     if(!saved||String(saved.ULASAN_GURU_MP||'').trim()!==value) throw new Error('Simpanan belum dapat disahkan. Cuba simpan semula.');
-    render(); toast('Penyataan berjaya disimpan ✓');
+    delete S.subEdit[subEditKey(id,kod,'ulasan')]; // v29: Sheet kini sumber kebenaran
+    render(); pulihDrafLaporan(draf.filter(x=>!(x.t==='py'&&x.kod===kod))); toast('Penyataan berjaya disimpan ✓');
   }catch(e){
     controls.forEach((el,i)=>el.disabled=disabled[i]); btn.innerHTML=old;
     status.textContent='Tidak berjaya disimpan: '+e.message; toast(e.message,true);
@@ -2802,7 +2913,9 @@ function printDocs(kind, ids, onlyKod='ALL'){
   document.title = pdfName;
   window.addEventListener('afterprint', ()=>{ setTimeout(()=>{ if(window._origDocTitle) document.title=window._origDocTitle; }, 1000); }, {once:true});
   toast(`Menyediakan PDF: ${pdfName}`);
-  setTimeout(()=>window.print(),400);
+  // v29: cetak hanya selepas fon siap & susun atur stabil (dahulu 400ms tetap — cetakan boleh tidak lengkap)
+  const cetak=()=>{ requestAnimationFrame(()=>requestAnimationFrame(()=>window.print())); };
+  if(document.fonts && document.fonts.ready) document.fonts.ready.then(cetak); else cetak();
 }
 
 /* ---------- Analisis ---------- */
@@ -2822,7 +2935,7 @@ function exportCSV(){
   const mps=subjects(); const rows=[['BIL','NAMA','MYKID','JANTINA',...mps.map(m=>m.NAMA_MATA_PELAJARAN)]];
   students().forEach((s,i)=>rows.push([i+1,s.NAMA_MURID,s.NO_MYKID,s.JANTINA,...mps.map(m=>tpNum((mk(s.ID_MURID,m.KOD_MP)||{}).TP_KESELURUHAN)||'')]));
   const csv='\ufeff'+rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=`Analisis_PBD_${T().KELAS}.csv`; a.click();
+  const a=document.createElement('a'); const u=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.href=u; a.download=`Analisis_PBD_${T().KELAS}.csv`; a.click(); setTimeout(()=>URL.revokeObjectURL(u),5000); // v29: bebaskan URL objek (dahulu bocor setiap eksport)
 }
 
 /* ---------- Mata pelajaran ---------- */

@@ -422,7 +422,15 @@ function cariGuru_(emel) {
 }
 function setGuru_(g, data) {
   const sh = guruSheet_(); const hd = headers_(sh);
-  Object.keys(data).forEach(k => { const c = hd.indexOf(k); if (c > -1) sh.getRange(g._row, c + 1).setValue(data[k]); g[k] = data[k]; });
+  const keys = Object.keys(data || {});
+  if (keys.length > 1) {
+    // v29: tulis satu baris sekali gus (dahulu: satu setValue setiap medan)
+    const vals = sh.getRange(g._row, 1, 1, hd.length).getValues()[0];
+    keys.forEach(k => { const c = hd.indexOf(k); if (c > -1) { vals[c] = data[k]; g[k] = data[k]; } });
+    sh.getRange(g._row, 1, 1, hd.length).setValues([vals]);
+    return;
+  }
+  keys.forEach(k => { const c = hd.indexOf(k); if (c > -1) sh.getRange(g._row, c + 1).setValue(data[k]); g[k] = data[k]; });
 }
 function awamGuru_(g) { return { NAMA_GURU: g.NAMA_GURU, EMEL: g.EMEL, NO_TELEFON: String(g.NO_TELEFON || ''), KOD_SEKOLAH: String(g.KOD_SEKOLAH).toUpperCase(), PERINGKAT: normPeringkat_(g.PERINGKAT), MASTER: !!g._master }; }
 function daftar_(d) {
@@ -658,15 +666,23 @@ function setLanggananRow_(rowIdx, data) {
 }
 function fpxConfig_() {
   try {
+    // v29: cache 10 minit — konfigurasi FPX jarang berubah, tetapi dibaca pada setiap statusLangganan_
+    const cc = CacheService.getScriptCache();
+    try { const raw = cc.get('FPX_CFG'); if (raw) return JSON.parse(raw); } catch (e) {}
     const sh = ss_().getSheetByName('apikey');
-    if (!sh) return { ready: false };
-    const key = String(sh.getRange('D1').getValue() || '').trim();
-    const cat = String(sh.getRange('E1').getValue() || '').trim();
-    const env = String(sh.getRange('F1').getValue() || '').trim().toLowerCase();
-    return { ready: !!(key && cat), key: key, cat: cat, base: env === 'sandbox' ? 'https://dev.toyyibpay.com' : 'https://toyyibpay.com' };
+    let o;
+    if (!sh) o = { ready: false };
+    else {
+      const key = String(sh.getRange('D1').getValue() || '').trim();
+      const cat = String(sh.getRange('E1').getValue() || '').trim();
+      const env = String(sh.getRange('F1').getValue() || '').trim().toLowerCase();
+      o = { ready: !!(key && cat), key: key, cat: cat, base: env === 'sandbox' ? 'https://dev.toyyibpay.com' : 'https://toyyibpay.com' };
+    }
+    try { cc.put('FPX_CFG', JSON.stringify(o), 600); } catch (e) {}
+    return o;
   } catch (e) { return { ready: false }; }
 }
-function statusLangganan_(kod, peringkat) {
+function statusLangganan_(kod, peringkat, setSedia) {
   kod = String(kod || '').trim().toUpperCase();
   const p = normPeringkat_(peringkat);
   if (isDemoSekolah_(kod)) {
@@ -695,7 +711,8 @@ function statusLangganan_(kod, peringkat) {
       if (rec && rec._row) setLanggananRow_(rec._row, { STATUS: st, DIKEMASKINI: now });
     }
   }
-  const nm = namaSekolahDariKod_(kod, p) || String((rec && rec.NAMA_SEKOLAH) || '');
+  // v29: guna tetapan yang sudah dibaca oleh getAll_ (elak baca penuh 01_TETAPAN sekali lagi)
+  const nm = (setSedia ? String(setSedia.NAMA_SEKOLAH || '').trim() : '') || namaSekolahDariKod_(kod, p) || String((rec && rec.NAMA_SEKOLAH) || '');
   if (rec && rec._row && nm && nm !== String(rec.NAMA_SEKOLAH || '')) setLanggananRow_(rec._row, { NAMA_SEKOLAH: nm });
   return {
     KOD_SEKOLAH: kod,
@@ -734,6 +751,11 @@ function hantarBayaran_(guru, d) {
   if (namaP.length < 3) throw new Error('Nama pembayar wajib diisi.');
   const shB = bayaranSheet_();
   const now = new Date();
+  // v29: idempotensi — no. rujukan yang sama untuk sekolah yang sama tidak boleh
+  // mencipta rekod kedua (cth. butang dihantar dua kali / rangkaian timeout + cuba semula).
+  // Semak DAHULU sebelum muat naik resit, supaya resit juga tidak dimuat naik dua kali.
+  const sedia = readTable_(SH.BAYARAN).find(b => sama_(b.KOD_SEKOLAH, kod) && String(b.NO_RUJUKAN || '').replace(/^'/, '').trim().toUpperCase() === ruj);
+  if (sedia) return { id: sedia.ID_BAYARAN, rujukan: ruj, resitUrl: sedia.PAUTAN_RESIT || '', langganan: statusLangganan_(kod, per), sudahAda: true };
   const idBay = 'PAY-' + Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyyMMdd') + '-' + String(Math.floor(1000 + Math.random() * 9000));
   const nmSek = namaSekolahDariKod_(kod, per);
   const pautanResit = d.RESIT_DATA ? simpanResitSheet_(d.RESIT_DATA) : '';
@@ -1111,8 +1133,8 @@ function kelasSheet_(peringkat) {
 }
 function kelasId_(sesi, tahun, nama, kod) { return ((kod ? String(kod) + '-' : '') + String(sesi) + '-' + String(tahun) + '-' + String(nama)).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, ''); }
 function senaraiKelas_(kod, peringkat) { kelasSheet_(peringkat); return readSekolah_(shFor_('KELAS', peringkat), kod); }
-function kelas_(id, kod, bolehKosong, peringkat) {
-  const all = senaraiKelas_(kod, peringkat);
+// v29: logik pilih kelas daripada senarai yang sudah dibaca (elak baca penuh 00_KELAS dua kali dalam getAll_)
+function kelasDariSenarai_(all, id, bolehKosong) {
   if (!all.length) { if (bolehKosong) return null; throw new Error('Tiada kelas berdaftar. Sila tambah kelas dahulu (menu Kelas & Tahun).'); }
   if (!id || (bolehKosong && !all.some(x => String(x.ID_KELAS) === String(id)))) {
     const sorted = all.slice().sort((a, b) => (+b.SESI || 0) - (+a.SESI || 0));
@@ -1121,6 +1143,9 @@ function kelas_(id, kod, bolehKosong, peringkat) {
   const k = all.find(x => String(x.ID_KELAS) === String(id));
   if (!k) throw new Error('Kelas "' + id + '" tidak dijumpai.');
   return k;
+}
+function kelas_(id, kod, bolehKosong, peringkat) {
+  return kelasDariSenarai_(senaraiKelas_(kod, peringkat), id, bolehKosong);
 }
 function safeName_(s) { return String(s).replace(/[\[\]\*\?\/\\:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90); }
 
@@ -1212,7 +1237,13 @@ function setStatusKelas_(id, status, kod, peringkat) {
 function updateKelas_(id, data, kod, peringkat) {
   const p = normPeringkat_(peringkat), sh = kelasSheet_(p); const k = kelas_(id, kod, false, p); const hd = headers_(sh);
   if (data.TAHAP !== undefined) data.TAHAP = normTahap_(data.TAHAP, p) || tahapDariTahun_(data.TAHUN !== undefined ? data.TAHUN : k.TAHUN, p);
-  Object.keys(KELAS_KEYS).forEach(key => { const c = hd.indexOf(KELAS_KEYS[key]); if (data[key] !== undefined && c > -1) sh.getRange(k._row, c + 1).setValue(data[key]); });
+  const ada = Object.keys(KELAS_KEYS).filter(key => data[key] !== undefined && hd.indexOf(KELAS_KEYS[key]) > -1);
+  if (!ada.length) return;
+  if (ada.length === 1) { sh.getRange(k._row, hd.indexOf(KELAS_KEYS[ada[0]]) + 1).setValue(data[ada[0]]); return; }
+  // v29: tulis satu baris sekali gus (dahulu: satu setValue setiap medan)
+  const vals = sh.getRange(k._row, 1, 1, hd.length).getValues()[0];
+  ada.forEach(key => { vals[hd.indexOf(KELAS_KEYS[key])] = data[key]; });
+  sh.getRange(k._row, 1, 1, hd.length).setValues([vals]);
 }
 /* Nama guru MP mengikut KELAS (lajur GURU_MP = JSON {KOD_MP: NAMA}) */
 function guruMpKelas_(k) { try { const o = JSON.parse(String((k && k.GURU_MP) || '{}')); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; } }
@@ -1246,7 +1277,8 @@ function padamKelas_(id, kod, peringkat) {
 function getAll_(kelasId, guru) {
   const kod = guru.KOD_SEKOLAH, p = normPeringkat_(guru.PERINGKAT);
   if (isDemoSekolah_(kod) && !senaraiKelas_(kod, p).length) sediaDemoLengkap_(kod);
-  const k = kelas_(kelasId, kod, true, p);
+  const senarai = senaraiKelas_(kod, p);
+  const k = kelasDariSenarai_(senarai, kelasId, true);
   const set = settings_(kod, p);
   delete set.ADMIN_PASSWORD;
   const tahap = tahapKelas_(k, p);
@@ -1260,7 +1292,7 @@ function getAll_(kelasId, guru) {
     guru: awamGuru_(guru),
     peringkat: p,
     kelasAktif: k,
-    senaraiKelas: senaraiKelas_(kod, p),
+    senaraiKelas: senarai,
     murid: k ? readTable_(k.SHEET_MURID) : [],
     tahap: tahap,
     mp: (function () { const g = k ? guruMpKelas_(k) : {}; return mpSekolah_(kod, tahap, p).map(m => { const key = String(m.KOD_MP).trim().toUpperCase(); if (g[key] !== undefined) m.NAMA_GURU_MP = g[key]; return m; }); })(),
@@ -1269,7 +1301,7 @@ function getAll_(kelasId, guru) {
     kemahiran: readCached_(shFor_('KEMAHIRAN', p)).filter(r => ikutTahap_(r, tahap, p)),
     bahasa: readCached_(SH.BAHASA),
     panduan: readCached_(SH.PANDUAN),
-    langganan: statusLangganan_(kod, p),
+    langganan: statusLangganan_(kod, p, set),
     isDemo: isDemoSekolah_(kod),
     readOnly: !!(guru._readOnly || (isDemoSekolah_(kod) && !guru._master)),
     serverTime: new Date().toISOString()
@@ -1288,20 +1320,21 @@ function hadir_(guru, body) {
   const kod = String(guru.KOD_SEKOLAH).toUpperCase(), c = CacheService.getScriptCache(), key = 'HADIR_' + kod;
   const sid = String(body.sid || '').slice(0, 40); if (!sid) return [];
   const page = String(body.page || '').slice(0, 120), now = Date.now();
-  const lk = LockService.getScriptLock(); let ada = false; try { ada = lk.tryLock(3000); } catch (e) {}
-  try {
-    let m = {}; try { m = JSON.parse(c.get(key) || '{}'); } catch (e) {}
-    Object.keys(m).forEach(s => { if (now - m[s].t > HADIR_TTL * 1000) delete m[s]; });
-    if (page) m[sid] = { n: String(guru.NAMA_GURU || guru.EMEL || 'Guru'), e: String(guru.EMEL || ''), p: page, t: now };
-    else delete m[sid];
-    try { c.put(key, JSON.stringify(m), 600); } catch (e) {}
-    return Object.keys(m).filter(s => s !== sid && page && m[s].p === page).map(s => ({ nama: m[s].n, sejak: m[s].t }));
-  } finally { if (ada) lk.releaseLock(); }
+  // v29: tanpa kunci — operasi get/put CacheService setiap satunya atom; kehilangan
+  // sesekali entri kehadiran (paparan "guru lain sedang membuka halaman ini" sahaja)
+  // boleh diterima, dan isyarat hadir tidak lagi menunggu kunci simpan sehingga 3 saat.
+  let m = {}; try { m = JSON.parse(c.get(key) || '{}'); } catch (e) {}
+  Object.keys(m).forEach(s => { if (now - m[s].t > HADIR_TTL * 1000) delete m[s]; });
+  if (page) m[sid] = { n: String(guru.NAMA_GURU || guru.EMEL || 'Guru'), e: String(guru.EMEL || ''), p: page, t: now };
+  else delete m[sid];
+  try { c.put(key, JSON.stringify(m), 600); } catch (e) {}
+  return Object.keys(m).filter(s => s !== sid && page && m[s].p === page).map(s => ({ nama: m[s].n, sejak: m[s].t }));
 }
 
 function doPost(e) {
+  let b0 = {};
+  try { b0 = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return out_({ ok: false, error: 'Data permintaan tidak sah.' }); }
   try { // isyarat kehadiran: tanpa kunci utama supaya tidak melambatkan guru lain yang sedang menyimpan
-    const b0 = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (b0.action === 'semakEmel') { // semakan pantas: emel sudah berdaftar? (tanpa kunci, tanpa migrasi)
       const em = normEmel_(b0.emel);
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return out_({ ok: true, sah: false, ada: false });
@@ -1315,12 +1348,42 @@ function doPost(e) {
     if (b0.action === 'hadir') { const g0 = sahGuru_(b0.emel, b0.token, b0.sekolah, b0.peringkat); return out_({ ok: true, lain: hadir_(g0, b0) }); }
     if (b0.action === 'getMuridLepas') { const g0 = sahGuru_(b0.emel, b0.token, b0.sekolah, b0.peringkat); return out_(Object.assign({ ok: true }, getMuridLepas_(String(g0.KOD_SEKOLAH).toUpperCase(), normPeringkat_(g0.PERINGKAT)))); }
   } catch (err) { return out_({ ok: false, error: String(err && err.message || err) }); }
+  // v29: semak flag migrasi DAHULU (tanpa kunci) — hanya jalankan migrasi dalam kunci bila masih perlu
+  let perluMigrasi = true;
+  try { const pp = PropertiesService.getScriptProperties(); perluMigrasi = ['MIGRASI_SEKOLAH_V5', 'MIGRASI_GLOBAL_V7', 'MIGRASI_TAHAP_V8', 'MIGRASI_MENENGAH_V12', 'MIGRASI_LANGGANAN_V16'].some(k => pp.getProperty(k) !== 'SIAP'); } catch (e) { perluMigrasi = true; }
+  // v29: bacaan sahaja (getAll / semakLangganan) tanpa kunci utama — guru yang membuka
+  // app tidak lagi beratur di belakang guru yang sedang menyimpan.
+  if (b0.action === 'getAll' || b0.action === 'semakLangganan') {
+    try {
+      const guruR = sahGuru_(b0.emel, b0.token, b0.sekolah, b0.peringkat);
+      const kodR = String(guruR.KOD_SEKOLAH).toUpperCase();
+      const perR = normPeringkat_(guruR.PERINGKAT);
+      const stR = guruR._master ? { LOCKED: false } : statusLangganan_(kodR, perR);
+      if (b0.action === 'semakLangganan') return out_({ ok: true, locked: stR.LOCKED, guru: awamGuru_(guruR), langganan: stR, data: stR.LOCKED ? null : getAll_(b0.kelas, guruR) });
+      const demoKodR = isDemoSekolah_(b0.demo) ? String(b0.demo).trim().toUpperCase() : '';
+      if (demoKodR && !guruR._master) {
+        const viewGuruR = Object.assign({}, guruR, { KOD_SEKOLAH: demoKodR, PERINGKAT: demoPeringkat_(demoKodR), _readOnly: true, _isDemo: true });
+        if (!senaraiKelas_(demoKodR, demoPeringkat_(demoKodR)).length) {
+          // cipta data contoh (jika belum wujud) mesti dalam kunci — elak dua penciptaan serentak
+          const lkD = LockService.getScriptLock(); lkD.waitLock(20000);
+          try { const dD = getAll_(b0.kelas, viewGuruR); dD.guruAsal = awamGuru_(guruR); return out_({ ok: true, data: dD }); }
+          finally { try { lkD.releaseLock(); } catch (e) {} }
+        }
+        const dDemoR = getAll_(b0.kelas, viewGuruR); dDemoR.guruAsal = awamGuru_(guruR);
+        return out_({ ok: true, data: dDemoR });
+      }
+      // v29: kelas tidak sah -> ralat jelas (frontend cuba semula tanpa kelas); jangan senyap tukar kelas
+      if (b0.kelas && !senaraiKelas_(kodR, perR).some(x => String(x.ID_KELAS) === String(b0.kelas))) throw new Error('Kelas "' + b0.kelas + '" tidak dijumpai.');
+      if (stR.LOCKED) return out_({ ok: true, locked: true, guru: awamGuru_(guruR), langganan: stR });
+      return out_({ ok: true, data: getAll_(b0.kelas, guruR) });
+    } catch (err) { return out_({ ok: false, error: String(err && err.message || err) }); }
+  }
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
-    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const body = b0;
     const a = body.action;
-    migrasi_();
+    if (perluMigrasi) migrasi_();
     if (a === 'daftar') {
       const g = daftar_(body.data);
       const stL = statusLangganan_(g.KOD_SEKOLAH, g.PERINGKAT);
@@ -1340,20 +1403,9 @@ function doPost(e) {
     const kod = String(guru.KOD_SEKOLAH).toUpperCase();
     const per = normPeringkat_(guru.PERINGKAT);
     const stLang = guru._master ? { LOCKED: false } : statusLangganan_(kod, per);
-    if (a === 'semakLangganan') return out_({ ok: true, locked: stLang.LOCKED, guru: awamGuru_(guru), langganan: stLang, data: stLang.LOCKED ? null : getAll_(body.kelas, guru) });
     if (a === 'hantarBayaran') { const rB = hantarBayaran_(guru, body.data); return out_({ ok: true, result: rB, langganan: rB.langganan, locked: rB.langganan.LOCKED, data: rB.langganan.LOCKED ? null : getAll_(body.kelas, guru) }); }
     if (a === 'ciptaBilFPX') { return out_({ ok: true, result: ciptaBilFPX_(guru) }); }
     const demoKod = isDemoSekolah_(body.demo) ? String(body.demo).trim().toUpperCase() : '';
-    if (a === 'getAll') {
-      if (demoKod && !guru._master) {
-        const viewGuru = Object.assign({}, guru, { KOD_SEKOLAH: demoKod, PERINGKAT: demoPeringkat_(demoKod), _readOnly: true, _isDemo: true });
-        const dDemo = getAll_(body.kelas, viewGuru);
-        dDemo.guruAsal = awamGuru_(guru);
-        return out_({ ok: true, data: dDemo });
-      }
-      if (stLang.LOCKED) return out_({ ok: true, locked: true, guru: awamGuru_(guru), langganan: stLang });
-      return out_({ ok: true, data: getAll_(body.kelas, guru) });
-    }
     if (!guru._master && (demoKod || isDemoSekolah_(kod))) {
       throw new Error('Mod Contoh (' + (demoKod || kod) + ') adalah paparan sahaja. Hanya Master Admin boleh mengubah maklumat contoh ini.');
     }
@@ -1401,6 +1453,11 @@ function doPost(e) {
       default: throw new Error('Tindakan tidak dikenali: ' + a);
     }
     log_(a, JSON.stringify(body.data && (body.data.ADMIN_PASSWORD || body.data.KATA_LALUAN) ? '(maklumat sulit disembunyikan) ' + (body.id || '') : (body.data || body.id || body.kod || '')).slice(0, 300), guru);
+    // v29: simpan panas (markah / ulasan / nama guru MP) pulangkan respons RINGAN sahaja —
+    // tanpa getAll_ penuh. Frontend gabung nilai yang disimpan ke dalam data setempat,
+    // jadi simpan tidak lagi membayar ~12 bacaan helaian semasa kunci dipegang.
+    const RINGAN = a === 'saveMarkah' || a === 'saveUlasanKelas' || (a === 'saveMP' && body.data && Object.keys(body.data).every(k => k === 'KOD_MP' || k === 'NAMA_GURU_MP'));
+    if (RINGAN) return out_({ ok: true, result: res, token: tokenBaru, ringan: true });
     return out_({ ok: true, result: res, token: tokenBaru, data: getAll_(kid, guru) });
   } catch (err) {
     return out_({ ok: false, error: String(err.message || err) });
@@ -1419,11 +1476,27 @@ function setTetapan_(kod, k, v, peringkat) {
   const o = { KOD_SEKOLAH: kod }; o[hd[cK]] = k; o[hd[cN]] = v; appendObj_(sh, o);
 }
 function saveTetapan_(data, kod, peringkat) {
+  // v29: baca sekali, tulis berkelompok (dahulu: 1 baca penuh + 1 tulis bagi setiap kunci — 18 kunci = 36 panggilan).
+  const sh = sheet_(shFor_('TETAPAN', peringkat)); const hd = headers_(sh);
+  const cK = hd.indexOf('KUNCI') > -1 ? hd.indexOf('KUNCI') : 0, cN = hd.indexOf('NILAI') > -1 ? hd.indexOf('NILAI') : 1, cS = hd.indexOf('KOD_SEKOLAH');
+  const vals = sh.getDataRange().getValues();
+  const idx = {};
+  for (let i = 1; i < vals.length; i++) { if (sama_(vals[i][cS], kod)) { const kk = String(vals[i][cK]).trim(); if (!(kk in idx)) idx[kk] = i + 1; } }
+  const kemas = [], tambah = [];
   Object.keys(data || {}).forEach(k => {
     if (KELAS_KEYS[k]) return;
     if (k === 'ADMIN_PASSWORD' || k === 'KOD_SEKOLAH' || k === 'PERINGKAT') return;
-    setTetapan_(kod, k, data[k], peringkat);
+    if (idx[String(k).trim()]) { const line = vals[idx[String(k).trim()] - 1].slice(); line[cN] = data[k]; kemas.push({ row: idx[String(k).trim()], line: line }); }
+    else { const o = { KOD_SEKOLAH: kod }; o[hd[cK]] = k; o[hd[cN]] = data[k]; tambah.push(hd.map(h => o[h] !== undefined ? o[h] : '')); }
   });
+  kemas.sort((a, b) => a.row - b.row);
+  for (let i = 0; i < kemas.length;) {
+    let j = i;
+    while (j + 1 < kemas.length && kemas[j + 1].row === kemas[j].row + 1) j++;
+    sh.getRange(kemas[i].row, 1, j - i + 1, hd.length).setValues(kemas.slice(i, j + 1).map(x => x.line));
+    i = j + 1;
+  }
+  if (tambah.length) sh.getRange(sh.getLastRow() + 1, 1, tambah.length, hd.length).setValues(tambah);
   return true;
 }
 function upsertSekolah_(name, key, data, kod, tahap, peringkat) {
@@ -1490,6 +1563,7 @@ function saveMarkah_(sheetName, kod, rows) {
   for (let i = 1; i < vals.length; i++) if (String(vals[i][1]) === String(kod)) idx[String(vals[i][0])] = i + 1;
   const now = new Date();
   const append = [];
+  const kemas = [];
   (rows || []).forEach(r => {
     const line = hd.map(h => {
       if (h === 'ID_MURID') return r.ID_MURID;
@@ -1497,9 +1571,18 @@ function saveMarkah_(sheetName, kod, rows) {
       if (h === 'DIKEMASKINI') return now;
       return r[h] === undefined || r[h] === null ? '' : r[h];
     });
-    if (idx[r.ID_MURID]) sh.getRange(idx[r.ID_MURID], 1, 1, hd.length).setValues([line]);
+    if (idx[r.ID_MURID]) kemas.push({ row: idx[r.ID_MURID], line: line });
     else append.push(line);
   });
+  // v29: tulis berkelompok — baris berturutan ditulis sekali gus (1 setValues),
+  // bukan satu panggilan setiap murid (30 murid = 30 panggilan sebelum ini).
+  kemas.sort((a, b) => a.row - b.row);
+  for (let i = 0; i < kemas.length;) {
+    let j = i;
+    while (j + 1 < kemas.length && kemas[j + 1].row === kemas[j].row + 1) j++;
+    sh.getRange(kemas[i].row, 1, j - i + 1, hd.length).setValues(kemas.slice(i, j + 1).map(x => x.line));
+    i = j + 1;
+  }
   if (append.length) sh.getRange(sh.getLastRow() + 1, 1, append.length, hd.length).setValues(append);
   return (rows || []).length;
 }
@@ -1510,14 +1593,23 @@ function saveUlasanKelas_(sheetName, rows) {
   if (cId < 0 || cU < 0) throw new Error('Lajur ID_MURID atau ULASAN_GURU_KELAS tiada dalam Google Sheet.');
   if (!Array.isArray(rows) || !rows.length) throw new Error('Tiada ulasan untuk disimpan.');
   const vals = sh.getDataRange().getValues();
+  // v29: bina peta ID -> baris SEKALI sahaja (dahulu: imbasan penuh helaian bagi setiap murid, O(n x m)),
+  // kemudian tulis satu lajur secara berkelompok mengikut baris berturutan.
+  const idx = {}, kira = {};
+  for (let i = 1; i < vals.length; i++) { const id = String(vals[i][cId]); kira[id] = (kira[id] || 0) + 1; idx[id] = i + 1; }
   const updates = rows.map(r => {
     if (!r || !String(r.ID_MURID || '').trim() || typeof r.ULASAN_GURU_KELAS !== 'string') throw new Error('Maklumat ulasan tidak sah.');
-    const matches = vals.slice(1).map((line, i) => String(line[cId]) === String(r.ID_MURID) ? i + 2 : 0).filter(Boolean);
-    if (matches.length !== 1) throw new Error('Rekod murid tidak dijumpai atau bertindih. Muat semula sebelum menyimpan.');
-    return { row: matches[0], value: r.ULASAN_GURU_KELAS };
+    const id = String(r.ID_MURID);
+    if (!idx[id] || kira[id] !== 1) throw new Error('Rekod murid tidak dijumpai atau bertindih. Muat semula sebelum menyimpan.');
+    return { row: idx[id], value: r.ULASAN_GURU_KELAS };
   });
-  updates.forEach(u => sh.getRange(u.row, cU + 1).setValue(u.value.startsWith('=') ? "'" + u.value : u.value));
-  SpreadsheetApp.flush();
+  updates.sort((a, b) => a.row - b.row);
+  for (let i = 0; i < updates.length;) {
+    let j = i;
+    while (j + 1 < updates.length && updates[j + 1].row === updates[j].row + 1) j++;
+    sh.getRange(updates[i].row, cU + 1, j - i + 1, 1).setValues(updates.slice(i, j + 1).map(u => [u.value.startsWith('=') ? "'" + u.value : u.value]));
+    i = j + 1;
+  }
   return updates.length;
 }
 
