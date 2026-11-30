@@ -62,6 +62,8 @@ a{color:var(--brand-2)}
 .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--paper);cursor:pointer;font-weight:700}
 .btn:hover{border-color:var(--brand-2)}
 .btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.pri.dirty{outline:3px solid var(--gold);outline-offset:2px;animation:dirtyPulse 1.6s infinite}
+@keyframes dirtyPulse{0%,100%{box-shadow:0 0 0 0 rgba(245,158,11,.45)}50%{box-shadow:0 0 0 7px rgba(245,158,11,0)}}
 .btn.pri:hover{background:var(--brand-2)}
 .btn.gold{background:var(--gold);border-color:var(--gold);color:#fff}
 .btn.danger{color:var(--danger)}
@@ -930,7 +932,7 @@ async function load(){
   try{
     let j = await post({action:'getAll',emel:S.emel,token:S.token,kelas:S.kelas,sekolah:S.sekolah,peringkat:S.peringkat,demo:S.demo});
     if(!j.ok && S.kelas && /tidak dijumpai/i.test(j.error)){ S.kelas=''; j = await post({action:'getAll',emel:S.emel,token:S.token,kelas:'',sekolah:S.sekolah,peringkat:S.peringkat,demo:S.demo}); }
-    if(!j.ok && /sesi tamat|log masuk/i.test(j.error)){ if(shown) syncing(false); Boot.hide(); logout(); toast(j.error,true); return; }
+    if(!j.ok && /sesi tamat|log masuk/i.test(j.error)){ if(shown) syncing(false); Boot.hide(); logout(true); toast(j.error,true); return; }
     if(!j.ok) throw new Error(j.error);
     if(j.locked){ if(shown) syncing(false); Boot.hide(); showPaywall(j.langganan, j.guru); return; }
     setData(j.data);
@@ -983,7 +985,7 @@ async function api(action, payload={}){
   if(isReadOnly()){ throw new Error('Mod Contoh adalah paparan sahaja. Hanya Master Admin boleh mengedit data contoh.'); }
   syncing(true); let j;
   try{ j = await post({action,emel:S.emel,token:S.token,kelas:S.kelas,sekolah:S.sekolah,peringkat:S.peringkat,demo:S.demo,...payload}); } finally { syncing(false); }
-  if(!j.ok){ if(/sesi tamat/i.test(j.error)){ logout(); } throw new Error(j.error); }
+  if(!j.ok){ if(/sesi tamat/i.test(j.error)){ logout(true); } throw new Error(j.error); }
   if(j.token){ S.token=j.token; localStorage.setItem('pbd_token',j.token); }
   if(j.data) setData(j.data);
   return j;
@@ -994,25 +996,29 @@ function setData(d){
   if(d.guru && d.guru.MASTER){ S.sekolah = (d.tetapan&&d.tetapan.KOD_SEKOLAH)||''; localStorage.setItem('pbd_sekolah',S.sekolah); }
   try{ localStorage.setItem(cacheKey(S.kelas), JSON.stringify(d)); localStorage.setItem(cacheKey(''), JSON.stringify(d)); }catch(e){}
 }
-async function switchKelas(id){
-  if(!id || id===S.kelas) return; S.kelas=id; S.stuSel=null; S.mpSel=null; localStorage.setItem('pbd_kelas',id);
-  showLoading(); await load();
+async function switchKelas(id, el){
+  if(!id || id===S.kelas) return;
+  const terus=async()=>{ S.kelas=id; S.stuSel=null; S.mpSel=null; localStorage.setItem('pbd_kelas',id); showLoading(); await load(); };
+  if(adaBelumSimpan()){ jagaKeluar(terus, ()=>{ if(el) el.value=S.kelas; }); return; }
+  await terus();
 }
 function showLoading(){ closeModal(); Boot.show(); }
-async function switchSekolah(kod, per){ // Master Admin: buka data sekolah lain (Rendah / Menengah)
+async function switchSekolah(kod, per, el){ // Master Admin: buka data sekolah lain (Rendah / Menengah)
   if(String(kod||'').includes('|')){ const p=String(kod).split('|'); per=p[0]; kod=p[1]; }
   kod=String(kod||'').toUpperCase();
   if(!per){ const sk=(S.data&&S.data.senaraiSekolah||[]).find(x=>x.KOD===kod); per=sk?sk.PERINGKAT:'RENDAH'; }
   per=String(per||'RENDAH').toUpperCase();
   if(!kod || (kod===T().KOD_SEKOLAH && per===peringkatAktif())) return;
-  S.sekolah=kod; S.peringkat=per; S.kelas=''; S.stuSel=null; S.mpSel=null;
+  const terus=async()=>{ S.sekolah=kod; S.peringkat=per; S.kelas=''; S.stuSel=null; S.mpSel=null;
   localStorage.setItem('pbd_sekolah',kod); localStorage.setItem('pbd_peringkat',per); localStorage.removeItem('pbd_kelas');
-  showLoading(); await load();
+  showLoading(); await load(); };
+  if(adaBelumSimpan()){ jagaKeluar(terus, ()=>{ if(el) el.value=peringkatAktif()+'|'+T().KOD_SEKOLAH; }); return; }
+  await terus();
 }
 function sekolahPicker(){
   const sk=S.data.senaraiSekolah||[];
   const cur=peringkatAktif()+'|'+T().KOD_SEKOLAH;
-  return `<select class="f" style="margin:6px 0 10px;font-weight:700" onchange="switchSekolah(this.value)">${sk.map(x=>{const per=String(x.PERINGKAT||'RENDAH').toUpperCase(); const val=per+'|'+x.KOD; return `<option value="${esc(val)}" ${val===cur?'selected':''}>[${per==='MENENGAH'?'SM':'SR'}] ${esc(x.KOD)} • ${esc(x.NAMA||'—')} (${x.GURU} guru)</option>`;}).join('')}</select>`;
+  return `<select class="f" style="margin:6px 0 10px;font-weight:700" onchange="switchSekolah(this.value,null,this)">${sk.map(x=>{const per=String(x.PERINGKAT||'RENDAH').toUpperCase(); const val=per+'|'+x.KOD; return `<option value="${esc(val)}" ${val===cur?'selected':''}>[${per==='MENENGAH'?'SM':'SR'}] ${esc(x.KOD)} • ${esc(x.NAMA||'—')} (${x.GURU} guru)</option>`;}).join('')}</select>`;
 }
 const kelasList = () => (S.data.senaraiKelas||[]).slice().sort((a,b)=>(+b.SESI||0)-(+a.SESI||0)||String(a.TAHUN).localeCompare(String(b.TAHUN))||String(a.NAMA_KELAS).localeCompare(String(b.NAMA_KELAS)));
 const kelasLabel = k => `${k.TAHUN?k.TAHUN+' ':''}${k.NAMA_KELAS}`;
@@ -1020,7 +1026,7 @@ const isArkib = () => { const k=S.data.kelasAktif; if(!k) return false; const la
 function kelasPicker(){
   const ks=kelasList(); if(!ks.length) return '';
   const years=[...new Set(ks.map(k=>String(k.SESI)))];
-  return `<select class="f" style="margin:6px 0 10px;font-weight:700" onchange="switchKelas(this.value)">${years.map(y=>`<optgroup label="Sesi ${esc(y)}">${ks.filter(k=>String(k.SESI)===y).map(k=>`<option value="${esc(k.ID_KELAS)}" ${k.ID_KELAS===S.kelas?'selected':''}>${esc(kelasLabel(k))}${String(k.STATUS).toUpperCase()==='ARKIB'?' (arkib)':''}</option>`).join('')}</optgroup>`).join('')}</select>`;
+  return `<select class="f" style="margin:6px 0 10px;font-weight:700" onchange="switchKelas(this.value,this)">${years.map(y=>`<optgroup label="Sesi ${esc(y)}">${ks.filter(k=>String(k.SESI)===y).map(k=>`<option value="${esc(k.ID_KELAS)}" ${k.ID_KELAS===S.kelas?'selected':''}>${esc(kelasLabel(k))}${String(k.STATUS).toUpperCase()==='ARKIB'?' (arkib)':''}</option>`).join('')}</optgroup>`).join('')}</select>`;
 }
 async function run(btn, fn, okMsg){
   const old = btn && btn.innerHTML; if(btn){btn.disabled=true;btn.innerHTML='⏳ Menyimpan…';}
@@ -1124,7 +1130,8 @@ async function doAuth(mode, btn){
     btn.disabled=false; btn.innerHTML=old;
   }
 }
-function logout(){
+function logout(paksa){
+  if(!paksa && adaBelumSimpan()){ jagaKeluar(()=>logout(true)); return; }
   if(expTimer){ clearInterval(expTimer); expTimer=null; } const es=$('#expStrip'); if(es) es.style.display='none';
   try{ Object.keys(localStorage).filter(k=>k.startsWith('pbd_cache')).forEach(k=>localStorage.removeItem(k)); }catch(e){}
   if(S.emel===MASTER_EMEL){ S.emel=''; localStorage.removeItem('pbd_emel'); }
@@ -1133,7 +1140,7 @@ function logout(){
 }
 function openModal(h){ $('#modalBox').innerHTML=h; $('#modal').classList.add('show'); }
 function closeModal(){ $('#modal').classList.remove('show'); }
-$('#modal').addEventListener('click',e=>{ if(e.target.id==='modal') closeModal(); });
+$('#modal').addEventListener('click',e=>{ if(e.target.id==='modal'){ if(_navTertunda) batalKeluar(); else closeModal(); } });
 
 /* ====================== HELPERS DATA ====================== */
 const T = () => S.data.tetapan;
@@ -1197,7 +1204,11 @@ function render(){
   setTimeout(()=>hadir(false),0);
   if(S._lastView!==S.view){ S._lastView=S.view; const v=$('#view'); v.classList.remove('vin'); void v.offsetWidth; v.classList.add('vin'); }
 }
-function go(v){ S.view=v; $('#side').classList.remove('open'); render(); window.scrollTo(0,0); }
+function go(v){
+  const terus=()=>{ S.view=v; $('#side').classList.remove('open'); render(); window.scrollTo(0,0); };
+  if(adaBelumSimpan()){ jagaKeluar(terus); return; }
+  terus();
+}
 
 /* ---------- Kehadiran serentak: amaran jika guru lain membuka halaman yang sama ---------- */
 const HADIR_SID = sessionStorage.getItem('pbd_sid') || (()=>{ const s=Math.random().toString(36).slice(2)+Date.now().toString(36); sessionStorage.setItem('pbd_sid',s); return s; })();
@@ -1226,20 +1237,28 @@ function showHadir(lain){
 }
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) hadir(true); });
 window.addEventListener('pagehide',()=>{ if(S.token) try{ navigator.sendBeacon(API_URL, new Blob([JSON.stringify({action:'hadir',emel:S.emel,token:S.token,sekolah:S.sekolah,sid:HADIR_SID,page:''})],{type:'text/plain;charset=utf-8'})); }catch(e){} });
+/* ---------- v28 — tutup / muat semula tab: pelayar hanya benarkan amaran standard ---------- */
+window.addEventListener('beforeunload',e=>{ if(adaBelumSimpan()){ e.preventDefault(); e.returnValue=''; } });
+document.addEventListener('input',e=>{ const t=e.target; if(t&&t.closest&&t.closest('#tbK,#tbU,#mpGuruNama')) kemasKiniButangSimpan(); });
+document.addEventListener('change',e=>{ const t=e.target; if(t&&t.closest&&(t.closest('#tbK')||t.id==='mpGuruNama')) kemasKiniButangSimpan(); });
 const head = (t,p,extra='') => `<div class="top"><div><h1>${t}</h1><p>${p||''}</p></div><div class="row">${extra}</div></div>`;
 const lockNote = () => isAdmin()?'':(isReadOnly()?`<p class="lock">🔒 <b>Mod Contoh Lengkap (${esc(T().KOD_SEKOLAH)})</b> — Paparan sahaja untuk panduan guru. Hanya Master Admin boleh mengubah data contoh ini.</p>`:`<p class="lock">🔒 Paparan sahaja. <a href="#" onclick="askLogin();return false">Log masuk</a> untuk mengedit.</p>`);
 async function openDemo(kod){
   kod=String(kod||'').toUpperCase(); if(!kod) return;
   if(S.demo===kod && S.data && S.data.isDemo) return;
-  S.demo=kod; S.kelas=''; S.stuSel=null; S.mpSel=null; S.subSel='ALL';
+  const terus=async()=>{ S.demo=kod; S.kelas=''; S.stuSel=null; S.mpSel=null; S.subSel='ALL';
   sessionStorage.setItem('pbd_demo',kod); localStorage.removeItem('pbd_kelas');
-  showLoading(); await load();
+  showLoading(); await load(); };
+  if(adaBelumSimpan()){ jagaKeluar(terus); return; }
+  await terus();
 }
 async function exitDemo(){
   if(!S.demo) return;
-  S.demo=''; S.kelas=''; S.stuSel=null; S.mpSel=null; S.subSel='ALL';
+  const terus=async()=>{ S.demo=''; S.kelas=''; S.stuSel=null; S.mpSel=null; S.subSel='ALL';
   sessionStorage.removeItem('pbd_demo'); localStorage.removeItem('pbd_kelas');
-  showLoading(); await load();
+  showLoading(); await load(); };
+  if(adaBelumSimpan()){ jagaKeluar(terus); return; }
+  await terus();
 }
 function injectDemoBanner(){
   if(!isDemoMode()) return;
@@ -1851,13 +1870,120 @@ function saveMurid(btn,id){
 }
 function delMurid(id){ const m=S.data.murid.find(x=>x.ID_MURID===id); if(confirm(`Padam ${m.NAMA_MURID} beserta semua rekod markahnya?`)) run(null,()=>api('deleteMurid',{id}),'Murid dipadam'); }
 
+/* ====================== v28 — AMARAN PERUBAHAN BELUM DISIMPAN ======================
+   Masalah: guru isi TP / ulasan di Rekod Prestasi, kemudian tukar tab, tukar mata
+   pelajaran, tukar kelas atau tutup tab tanpa tekan "Simpan Rekod" — semua yang
+   diisi hilang senyap.
+   Cara kerja: selepas Rekod Prestasi / Ulasan Guru Kelas dipaparkan, nilai asal
+   disalin sebagai "snapshot". Setiap kali pengguna cuba keluar (tukar tab dalam
+   app, tukar mata pelajaran / kelas / sekolah, buka contoh, log keluar, atau
+   tutup/muat semula tab), nilai semasa dibandingkan dengan snapshot. Jika berbeza,
+   modal "Ada perubahan belum disimpan" keluar dengan 3 pilihan:
+     Simpan & teruskan — simpan dahulu (termasuk nama guru MP jika turut
+        diubah), kemudian teruskan ke tempat yang dituju.
+     Abaikan perubahan — buang yang belum disimpan, teruskan.
+     Batal — kekal di paparan ini, tiada apa-apa hilang.
+   Tutup tab / muat semula pelayar: pelayar hanya benarkan amaran standard
+   (tidak boleh letak butang Simpan di situ) — itu had pelayar, bukan app.
+   Nota: butang "Simpan" guru MP yang berasingan juga tidak lagi membuang
+   perubahan TP — ia simpan TP dahulu, kemudian nama guru, baru muat semula. */
+let _snapBelumSimpan = null;
+let _navTertunda = null; // {fn, revert} — tindakan yang menunggu keputusan modal
+function snapSemasa(){
+  if(!S.data || !isAdmin()) return null;
+  if(S.view==='markah'){
+    const tb=document.getElementById('tbK'); if(!tb) return null;
+    return {view:'markah', mp:S.mpSel,
+      guru:(document.getElementById('mpGuruNama')||{}).value ?? null,
+      rows:[...tb.querySelectorAll('tbody tr')].map(tr=>({id:tr.dataset.id,
+        v:[...tr.querySelectorAll('[data-k]')].map(el=>el.value)}))};
+  }
+  if(S.view==='ulasan'){
+    const tb=document.getElementById('tbU'); if(!tb) return null;
+    return {view:'ulasan',
+      rows:[...tb.querySelectorAll('tbody tr')].map(tr=>({id:tr.dataset.id,
+        v:tr.querySelector('textarea')?tr.querySelector('textarea').value:''}))};
+  }
+  return null;
+}
+function tangkapSnap(){ _snapBelumSimpan=snapSemasa(); kemasKiniButangSimpan(); }
+function adaBelumSimpan(){
+  if(!_snapBelumSimpan) return false;
+  const kini=snapSemasa(); if(!kini) return false;
+  return JSON.stringify(kini)!==JSON.stringify(_snapBelumSimpan);
+}
+function kotorSelainGuru(){
+  if(!_snapBelumSimpan || _snapBelumSimpan.view!=='markah') return false;
+  const kini=snapSemasa(); if(!kini) return false;
+  return JSON.stringify({view:kini.view,mp:kini.mp,rows:kini.rows})!==JSON.stringify({view:_snapBelumSimpan.view,mp:_snapBelumSimpan.mp,rows:_snapBelumSimpan.rows});
+}
+function namaGuruMpSemasa(){
+  const mp=subjects(true).find(m=>m.KOD_MP===S.mpSel); if(!mp) return null;
+  const inp=document.getElementById('mpGuruNama'); if(!inp) return null;
+  const nama=inp.value.trim().toUpperCase().replace(/\s+/g,' ');
+  return {mp, nama, berubah:!!nama && nama!==(mp.NAMA_GURU_MP||'').trim().toUpperCase()};
+}
+function kemasKiniButangSimpan(){
+  const b=document.getElementById('btnSimpanRekod')||document.getElementById('btnSimpanUlasan');
+  if(!b) return;
+  const kotor=adaBelumSimpan();
+  if(!b.dataset.asas) b.dataset.asas=b.textContent.trim();
+  b.classList.toggle('dirty',kotor);
+  b.textContent=kotor?b.dataset.asas+' • Belum disimpan':b.dataset.asas;
+  b.title=kotor?'Ada perubahan belum disimpan — tekan untuk simpan':'';
+}
+function jagaKeluar(fn, revert){
+  if(_navTertunda) return; // modal amaran sudah terbuka — jangan ganti tindakan yang menunggu
+  if(!adaBelumSimpan()){ fn(); return; }
+  _navTertunda={fn, revert:revert||null};
+  const apa=S.view==='ulasan'?'Ulasan Guru Kelas':'Rekod Prestasi';
+  openModal(`<h2 style="margin-top:0">⚠ Ada perubahan belum disimpan</h2>
+   <p>Anda telah mengubah <b>${esc(apa)}</b> tetapi belum tekan <b>Simpan</b>. Jika teruskan sekarang, perubahan itu akan hilang.</p>
+   <p class="lock">💾 <b>Simpan &amp; teruskan</b> — simpan dahulu, kemudian teruskan.<br>🗑 <b>Abaikan perubahan</b> — buang yang belum disimpan, kemudian teruskan.<br>↩ <b>Batal</b> — kekal di sini, tiada apa-apa hilang.</p>
+   <div class="row" style="margin-top:16px;flex-wrap:wrap"><button class="btn" onclick="batalKeluar()">Batal</button><span class="sp"></span><button class="btn danger" onclick="abaikanDanTerus()">Abaikan perubahan</button><button class="btn pri" id="btnSimpanTerus" onclick="simpanDanTerus(this)">💾 Simpan &amp; teruskan</button></div>`);
+}
+function batalKeluar(){
+  const p=_navTertunda; _navTertunda=null; closeModal();
+  if(p&&p.revert){ try{ p.revert(); }catch(e){} }
+}
+function abaikanDanTerus(){
+  const p=_navTertunda; _navTertunda=null; closeModal();
+  _snapBelumSimpan=null; // buang snapshot lama supaya tindakan susulan tidak tanya lagi
+  if(p) p.fn();
+}
+async function simpanDanTerus(btn){
+  const p=_navTertunda; if(!p) return closeModal();
+  if(btn){ btn.disabled=true; btn.textContent='⏳ Menyimpan…'; }
+  try{
+    if(S.view==='markah'){
+      const g=namaGuruMpSemasa();
+      if(g&&g.berubah) await api('saveMP',{data:{KOD_MP:g.mp.KOD_MP, NAMA_GURU_MP:g.nama}});
+      await saveMarkah(btn);
+    }else if(S.view==='ulasan'){
+      await saveUl(btn);
+    }else throw new Error('Tiada rekod untuk disimpan');
+    if(adaBelumSimpan()) throw new Error('Simpanan tidak dapat disahkan — semak sambungan internet dan cuba lagi.');
+    _navTertunda=null; closeModal();
+    p.fn();
+  }catch(e){
+    _navTertunda=p; // kekalkan tindakan supaya Naim boleh cuba Simpan lagi
+    if(btn){ btn.disabled=false; btn.textContent='💾 Simpan & teruskan'; }
+    toast('✗ '+(e&&e.message||e),true);
+  }
+}
+function tukarMp(kod, el){
+  const terus=()=>{ S.mpSel=kod; render(); };
+  if(adaBelumSimpan()){ jagaKeluar(terus, ()=>{ if(el) el.value=S.mpSel; }); return; }
+  terus();
+}
+
 /* ---------- Rekod Prestasi (markah) ---------- */
 V.markah = () => {
   const mps=subjects(true); if(!S.mpSel || !mps.find(m=>m.KOD_MP===S.mpSel)) S.mpSel=(subjects()[0]||mps[0]||{}).KOD_MP;
   const mp=mps.find(m=>m.KOD_MP===S.mpSel); const cs=mp?comps(mp):[]; const st=students(); const dis=isAdmin()?'':'disabled';
   const opt=v=>['',...Array.from({length:maxTP()},(_,i)=>i+1)].map(o=>`<option value="${o}" ${String(tpNum(v)||'')===String(o)?'selected':''}>${o?o:'–'}</option>`).join('');
-  $('#view').innerHTML = head('Rekod Prestasi Murid','Isi TP bagi setiap bidang/komponen — TP keseluruhan dikira sendiri daripada purata bidang, dan masih boleh anda tukar.', isAdmin()?`<button class="btn pri" onclick="saveMarkah(this)">💾 Simpan Rekod</button>`:'')+lockNote()+
-  `<div class="card" style="margin-bottom:16px"><div class="row"><div style="min-width:280px;flex:1"><label class="l">Mata pelajaran</label><select class="f" onchange="S.mpSel=this.value;render()">
+  $('#view').innerHTML = head('Rekod Prestasi Murid','Isi TP bagi setiap bidang/komponen — TP keseluruhan dikira sendiri daripada purata bidang, dan masih boleh anda tukar.', isAdmin()?`<button class="btn pri" id="btnSimpanRekod" onclick="saveMarkah(this)">💾 Simpan Rekod</button>`:'')+lockNote()+
+  `<div class="card" style="margin-bottom:16px"><div class="row"><div style="min-width:280px;flex:1"><label class="l">Mata pelajaran</label><select class="f" onchange="tukarMp(this.value,this)">
    ${mps.map(m=>`<option value="${m.KOD_MP}" ${m.KOD_MP===S.mpSel?'selected':''}>${esc(m.NAMA_MATA_PELAJARAN)}${String(m.AKTIF).toUpperCase()==='Y'?'':' (tidak aktif)'}</option>`).join('')}</select></div>
    ${isAdmin()?`<div style="min-width:300px"><label class="l">Guru mata pelajaran — kelas ${esc(T().KELAS||'ini')} sahaja ✎</label><div class="row" style="flex-wrap:nowrap"><input class="f" id="mpGuruNama" value="${esc(mp&&mp.NAMA_GURU_MP||'')}" placeholder="Nama guru mata pelajaran" ${UP}><button class="btn sm pri" type="button" onclick="saveGuruMp(this)">💾 Simpan</button></div><div class="lock" style="margin-top:4px">Nama ini hanya untuk kelas ini. Kelas lain yang mengajar mata pelajaran sama boleh guna guru berbeza.</div></div>`:`<div><label class="l">Guru mata pelajaran</label><b>${esc(mp&&mp.NAMA_GURU_MP||'—')}</b></div>`}
    ${isAdmin()?`<div><label class="l">&nbsp;</label><button class="btn" onclick="autoTP()">↺ Guna purata semua bidang</button> <button class="btn" onclick="aiUlSemua(this)">✨ AI ulasan semua</button></div>
@@ -1867,8 +1993,9 @@ V.markah = () => {
    ${cs.map((c,j)=>`<td><select class="tpsel" data-k="K${j+1}" ${dis}>${opt(r['K'+(j+1)])}</select></td>`).join('')}
    <td class="tpk"><select class="tpsel" data-k="TP_KESELURUHAN" style="border-color:var(--gold)" ${dis}>${opt(r.TP_KESELURUHAN)}</select><div class="tpx" data-tpx></div></td>
    <td><textarea class="f" rows="3" data-k="ULASAN_GURU_MP" ${dis}>${esc(r.ULASAN_GURU_MP)}</textarea>${isAdmin()?`<button type="button" class="aib" onclick="aiUl(this)">✨ Jana ulasan AI</button>`:''}</td></tr>`}).join('')}
-  </tbody></table></div><div class="hint" style="margin-top:12px">💡 <b>TP keseluruhan dikira sendiri</b> sebagai purata bidang (dibundarkan). Anda masih boleh pilih TP lain — ia akan ditanda <b>MANUAL</b>. Tekan <b>↺</b> untuk kembali kepada purata.</div></div>`:'<div class="card empty">Tiada mata pelajaran.</div>'}`;
+  </tbody></table></div><div class="hint" style="margin-top:12px">💡 <b>TP keseluruhan dikira sendiri</b> sebagai purata bidang (dibundarkan). Anda masih boleh pilih TP lain — ia akan ditanda <b>MANUAL</b>. Tekan <b>↺</b> untuk kembali kepada purata. <b>Jika anda keluar tanpa tekan Simpan Rekod, app akan tanya dahulu — Simpan atau Abaikan.</b></div></div>`:'<div class="card empty">Tiada mata pelajaran.</div>'}`;
   bindTP();
+  tangkapSnap();
 };
 
 /* ---- Nama guru MP boleh diubah terus di Rekod Prestasi (ikut kelas) ----
@@ -1887,8 +2014,18 @@ async function saveGuruMp(btn){
   if(nama===(mp.NAMA_GURU_MP||'').trim().toUpperCase()) return toast('Nama guru tidak berubah');
   // Kosongkan draf edit nama guru peringkat murid dalam Laporan (SM) supaya nama baharu terus dipakai
   Object.keys(S.subEdit||{}).forEach(k=>{ if(k.endsWith('|'+mp.KOD_MP+'|guru')) delete S.subEdit[k]; });
-  run(btn, async()=>{ await api('saveMP',{data:{KOD_MP:mp.KOD_MP, NAMA_GURU_MP:nama}}); },
-    'Guru '+mp.NAMA_MATA_PELAJARAN+' untuk kelas '+T().KELAS+' ditukar kepada '+nama+' ✓');
+  // v28: JANGAN muat semula paparan sebelum TP/ulasan yang belum disimpan
+  // turut disimpan — run() lama memanggil render() dan membuang perubahan itu.
+  // Simpan TP dahulu (tanpa render), kemudian nama guru, baru muat semula sekali.
+  const adaTp=kotorSelainGuru();
+  const old=btn&&btn.innerHTML; if(btn){ btn.disabled=true; btn.innerHTML='⏳ Menyimpan…'; }
+  try{
+    if(adaTp) await api('saveMarkah',{kod:S.mpSel,rows:kumpulBarisMarkah()});
+    await api('saveMP',{data:{KOD_MP:mp.KOD_MP, NAMA_GURU_MP:nama}});
+    toast('Guru '+mp.NAMA_MATA_PELAJARAN+' untuk kelas '+T().KELAS+' ditukar kepada '+nama+' ✓'+(adaTp?' (perubahan TP turut disimpan)':''));
+    render();
+  }catch(e){ toast(e.message,true); }
+  finally{ if(btn){ btn.disabled=false; btn.innerHTML=old; } }
 }
 
 /* ---- TP keseluruhan: auto purata, masih boleh diubah manual ---- */
@@ -1928,7 +2065,7 @@ function bindTP(){
     else if(el.dataset.k==='TP_KESELURUHAN'){ tr.dataset.tpManual = el.value?'1':'0'; syncTP(tr); }
   });
 }
-function tpAuto(tr){ tr.dataset.tpManual='0'; syncTP(tr,true); }
+function tpAuto(tr){ tr.dataset.tpManual='0'; syncTP(tr,true); kemasKiniButangSimpan(); }
 
 /* ---- Ulasan AI ---- */
 const hadAI = () => { const n=parseInt(localStorage.getItem('epbd_ai_had')||'30',10); return Math.min(80,Math.max(10,isNaN(n)?30:n)); };
@@ -2055,7 +2192,7 @@ async function aiUlRow(tr){
 }
 async function aiUl(btn){
   const tr=btn.closest('tr'); const t=btn.textContent; btn.disabled=true; btn.textContent='⏳ Menjana…';
-  try{ await aiUlRow(tr); toast('Ulasan AI dijana — semak & tekan Simpan Rekod'); }catch(e){ toast('✗ '+e.message); }
+  try{ await aiUlRow(tr); kemasKiniButangSimpan(); toast('Ulasan AI dijana — semak & tekan Simpan Rekod'); }catch(e){ toast('✗ '+e.message); }
   finally{ btn.disabled=false; btn.textContent=t; }
 }
 async function aiUlSemua(btn){
@@ -2066,32 +2203,38 @@ async function aiUlSemua(btn){
   if(ada && !confirm(`${ada} ulasan sedia ada akan diganti dengan ulasan AI baharu (maksimum ${hadAI()} patah perkataan).\nUlasan hanya disimpan selepas anda tekan "Simpan Rekod". Teruskan?`)) return;
   btn.disabled=true; let ok=0;
   for(const [i,tr] of rows.entries()){ btn.textContent=`⏳ ${i+1}/${rows.length}`; try{ await aiUlRow(tr); ok++; }catch(e){ toast('✗ '+e.message); if(/AI-(0[1245]|401|403|404|429)/.test(e.message)) break; } }
-  btn.disabled=false; btn.textContent='✨ AI ulasan semua'; toast(`${ok} ulasan AI dijana — semak & tekan Simpan Rekod`);
+  btn.disabled=false; btn.textContent='✨ AI ulasan semua'; kemasKiniButangSimpan(); toast(`${ok} ulasan AI dijana — semak & tekan Simpan Rekod`);
 }
 function autoTP(){
   const tb=document.getElementById('tbK'); if(!tb) return;
   [...tb.querySelectorAll('tbody tr')].forEach(tr=>{ tr.dataset.tpManual='0'; syncTP(tr,true); });
+  kemasKiniButangSimpan();
   toast('TP keseluruhan diselaraskan kepada purata bidang. Semak & simpan.');
 }
-function saveMarkah(btn){
-  const mp=S.data.mp.find(m=>m.KOD_MP===S.mpSel); const n=comps(mp).length;
-  const rows=[...document.querySelectorAll('#tbK tbody tr')].map(tr=>{
+function kumpulBarisMarkah(){
+  const mp=S.data.mp.find(m=>m.KOD_MP===S.mpSel); const n=mp?comps(mp).length:0;
+  return [...document.querySelectorAll('#tbK tbody tr')].map(tr=>{
     const o={ID_MURID:tr.dataset.id}; const old=mk(tr.dataset.id,S.mpSel)||{};
     for(let i=1;i<=12;i++) o['K'+i]= i<=n ? '' : (old['K'+i]??''); // kekalkan lajur lebihan
     tr.querySelectorAll('[data-k]').forEach(el=>{ o[el.dataset.k]= el.tagName==='SELECT' ? (el.value?+el.value:'') : el.value.trim(); });
     return o;
   }).filter(o=>Object.entries(o).some(([k,v])=>k!=='ID_MURID'&&v!=='') || mk(o.ID_MURID,S.mpSel));
-  run(btn,()=>api('saveMarkah',{kod:S.mpSel,rows}),'Rekod prestasi disimpan ✓');
+}
+function saveMarkah(btn){
+  const rows=kumpulBarisMarkah();
+  return run(btn,()=>api('saveMarkah',{kod:S.mpSel,rows}),'Rekod prestasi disimpan ✓');
 }
 
 /* ---------- Ulasan guru kelas ---------- */
 V.ulasan = () => {
   const st=students(); const dis=isAdmin()?'':'disabled';
-  $('#view').innerHTML = head('Ulasan Guru Kelas','Ulasan komprehensif tentang kebolehan, usaha, sikap dan nilai murid.', isAdmin()?`<button class="btn pri" onclick="saveUl(this)">💾 Simpan Ulasan</button>`:'')+lockNote()+
+  $('#view').innerHTML = head('Ulasan Guru Kelas','Ulasan komprehensif tentang kebolehan, usaha, sikap dan nilai murid.', isAdmin()?`<button class="btn pri" id="btnSimpanUlasan" onclick="saveUl(this)">💾 Simpan Ulasan</button>`:'')+lockNote()+
   `<div class="card"><div class="tw"><table class="t" id="tbU"><thead><tr><th>Bil</th><th>Nama Murid</th><th>Ulasan Guru Kelas</th></tr></thead><tbody>
-  ${st.map((s,i)=>`<tr data-id="${s.ID_MURID}"><td>${i+1}</td><td style="min-width:220px"><b>${esc(s.NAMA_MURID)}</b></td><td style="width:60%"><textarea class="f" rows="3" ${dis}>${esc(s.ULASAN_GURU_KELAS)}</textarea></td></tr>`).join('')}</tbody></table></div></div>`;
+  ${st.map((s,i)=>`<tr data-id="${s.ID_MURID}"><td>${i+1}</td><td style="min-width:220px"><b>${esc(s.NAMA_MURID)}</b></td><td style="width:60%"><textarea class="f" rows="3" ${dis}>${esc(s.ULASAN_GURU_KELAS)}</textarea></td></tr>`).join('')}</tbody></table></div><div class="hint" style="margin-top:12px">💡 Jika anda keluar tanpa tekan Simpan Ulasan, app akan tanya dahulu — Simpan atau Abaikan.</div></div>`;
+  tangkapSnap();
 };
-function saveUl(btn){ const rows=[...document.querySelectorAll('#tbU tbody tr')].map(tr=>({ID_MURID:tr.dataset.id,ULASAN_GURU_KELAS:tr.querySelector('textarea').value.trim()})); run(btn,()=>api('saveUlasanKelas',{rows}),'Ulasan disimpan ✓'); }
+function kumpulBarisUlasan(){ return [...document.querySelectorAll('#tbU tbody tr')].map(tr=>({ID_MURID:tr.dataset.id,ULASAN_GURU_KELAS:tr.querySelector('textarea').value.trim()})); }
+function saveUl(btn){ const rows=kumpulBarisUlasan(); return run(btn,()=>api('saveUlasanKelas',{rows}),'Ulasan disimpan ✓'); }
 
 /* ---------- Laporan murid ---------- */
 function reportHTMLSM(s, editable=false){
