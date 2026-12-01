@@ -5,7 +5,7 @@
 /* ===== URL WEB APP GOOGLE APPS SCRIPT =====
    Tampal URL Web App (berakhir dengan /exec) DI ANTARA tanda petikan " " di bawah.
    Boleh tampal URL biasa (https://script.google.com/...) — TIDAK perlu atob / tukar kod. */
-var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbz3qoF0dG-dOV0pr7WKW_ufjrIdg7CLHGo847Z_0jOsR8I3AfgyoFNinl8QY9IqJLpR/exec";
+var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxpdvDbAPk2tN0uLx_v2_YF3xSPkbz5raH0rrDC--NTPFBl_QU5lYEOZnCSHhBdBmi2/exec";
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -752,6 +752,10 @@ table.t tr:hover td{background:#EFF6FF}
 .dx-bar{height:6px;margin-top:6px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}
 .dx-bar span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#06b6d4,#818cf8);box-shadow:0 0 12px rgba(34,211,238,.7)}
 .dx-bar span.ok{background:linear-gradient(90deg,#10b981,#34d399)}
+/* v34: nama mata pelajaran + guru & tarikh kemaskini di bawahnya (panel Kemajuan Pengisian) */
+.dx-rl .dx-nm{flex:1;min-width:0}
+.dx-rl .dx-nm b{display:block}
+.dx-rl .dx-nm small{display:block;font-size:10.5px;color:var(--dxm);margin-top:2px;line-height:1.45}
 .dx-donut{position:relative;height:250px;margin:6px 0 10px}
 .dx-mid{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
 .dx-mid .v{font-family:'JetBrains Mono',monospace;font-size:34px;font-weight:800;color:#fff;text-shadow:0 0 16px #22d3ee}
@@ -1337,6 +1341,9 @@ V.dash = () => {
   const avg=cnt?(sum/cnt):0; const now=new Date();
   const sub=`${esc(T().PELAPORAN)} • ${esc(T().NAMA_SEKOLAH)} • Tarikh pelaporan ${fmtDate(T().TARIKH_PELAPORAN)}`;
   const ring=(v,max,c)=>{const r=26,C=2*Math.PI*r,o=C*(1-Math.min(1,v/max||0));return `<svg class="dx-ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="${r}" class="trk"/><circle cx="32" cy="32" r="${r}" class="val" style="stroke:${c};stroke-dasharray:${C};stroke-dashoffset:${o}"/></svg>`;};
+  // v34: tarikh terakhir data mata pelajaran dikemaskini — DIKEMASKINI paling baharu
+  // dalam kalangan baris markah mata pelajaran itu (backend cap setiap kali simpan)
+  const akhirKemaskini = kod => { let t=0; st.forEach(s=>{ const r=mk(s.ID_MURID,kod); const d=r&&r.DIKEMASKINI?new Date(r.DIKEMASKINI).getTime():0; if(d&&!isNaN(d)&&d>t) t=d; }); return t?new Date(t):null; };
   $('#view').innerHTML = `<div class="dx">
   <div class="dx-hero"><div class="dx-grid"></div><div class="dx-scan"></div>
     <div class="dx-hero-in"><div><div class="dx-tag"><i></i>SISTEM AKTIF • e-PBD PPKI</div><h1 class="dx-h">Selamat datang</h1><div class="dx-sub">${sub}</div></div>
@@ -1351,7 +1358,8 @@ V.dash = () => {
   <div class="dx-two">
     <div class="dx-panel"><div class="dx-ph"><span>// KEMAJUAN PENGISIAN</span><b>mengikut mata pelajaran</b></div>
       ${mps.map((m,i)=>{const f=st.filter(s=>tpNum((mk(s.ID_MURID,m.KOD_MP)||{}).TP_KESELURUHAN)).length; const p=st.length?Math.round(f/st.length*100):0;
-        return `<div class="dx-row"><div class="dx-rl"><em>${String(i+1).padStart(2,'0')}</em><b>${esc(m.NAMA_MATA_PELAJARAN)}</b><span>${f}/${st.length}</span><strong class="${p==100?'ok':p==0?'no':''}">${p}%</strong></div><div class="dx-bar"><span style="width:${p}%" class="${p==100?'ok':p==0?'no':''}"></span></div></div>`}).join('')}
+        const tk=akhirKemaskini(m.KOD_MP);
+        return `<div class="dx-row"><div class="dx-rl"><em>${String(i+1).padStart(2,'0')}</em><div class="dx-nm"><b>${esc(m.NAMA_MATA_PELAJARAN)}</b><small>👤 ${esc((m.NAMA_GURU_MP||'').trim()||'—')} • ${tk?'🕒 Dikemaskini '+fmtDate(tk):'🕒 Belum dikemaskini'}</small></div><span>${f}/${st.length}</span><strong class="${p==100?'ok':p==0?'no':''}">${p}%</strong></div><div class="dx-bar"><span style="width:${p}%" class="${p==100?'ok':p==0?'no':''}"></span></div></div>`}).join('')}
     </div>
     <div class="dx-panel"><div class="dx-ph"><span>// TABURAN TP</span><b>tahap penguasaan kelas</b></div>
       <div class="dx-donut"><canvas id="chDash"></canvas><div class="dx-mid"><div class="v">${cnt}</div><div class="k">REKOD TP</div></div></div>
@@ -2320,10 +2328,11 @@ function kumpulBarisMarkah(){
    perlu muat turun semula keseluruhan dataset. */
 function gabungMarkah(rows, kod){
   if(!S.data) return; S.data.markah=S.data.markah||[];
+  const kini=new Date().toISOString(); // v34: cap masa tempatan — backend turut cap DIKEMASKINI semasa simpan, disegar semula dari pelayan pada muat seterusnya
   (rows||[]).forEach(r=>{
     const ada=S.data.markah.find(x=>x.ID_MURID===r.ID_MURID && x.KOD_MP===kod);
-    if(ada){ Object.keys(r).forEach(k=>{ ada[k]=r[k]; }); ada.KOD_MP=kod; }
-    else { const o=Object.assign({},r); o.KOD_MP=kod; S.data.markah.push(o); }
+    if(ada){ Object.keys(r).forEach(k=>{ ada[k]=r[k]; }); ada.KOD_MP=kod; ada.DIKEMASKINI=kini; }
+    else { const o=Object.assign({},r); o.KOD_MP=kod; o.DIKEMASKINI=kini; S.data.markah.push(o); }
   });
 }
 function gabungUlasan(rows){
