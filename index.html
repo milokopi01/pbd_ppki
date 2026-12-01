@@ -5,7 +5,7 @@
 /* ===== URL WEB APP GOOGLE APPS SCRIPT =====
    Tampal URL Web App (berakhir dengan /exec) DI ANTARA tanda petikan " " di bawah.
    Boleh tampal URL biasa (https://script.google.com/...) — TIDAK perlu atob / tukar kod. */
-var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxSuYQklQ9oKDHpKD_Hlr9DkGVO1RcgrPhAtXdLmTLGI-ziDwRZeDe9jIzsiTR_EyT7/exec";
+var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxpdvDbAPk2tN0uLx_v2_YF3xSPkbz5raH0rrDC--NTPFBl_QU5lYEOZnCSHhBdBmi2/exec";
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -553,6 +553,9 @@ body{background:
 .side{background:linear-gradient(180deg,#0F2A5C 0%,#12336E 55%,#0B1E42 100%)!important;background-image:linear-gradient(180deg,#0F2A5C 0%,#12336E 55%,#0B1E42 100%)!important;color:#EAF2FF!important;
   border-right:4px solid #F59E0B;box-shadow:8px 0 30px -20px rgba(15,42,92,.5)}
 .side *{color:inherit}
+/* v33: teks dalam petak pilih sidebar (kelas & sekolah) mesti GELAP — latarnya putih
+   (peraturan "paparan tajam"), tetapi teks mewarisi #EAF2FF sidebar jadi tidak nampak */
+.side select,.side select option{color:#0F2A5C!important}
 .logo .mark{color:#0F2A5C!important;background:linear-gradient(145deg,#FDE68A,#F59E0B 55%,#D97706);box-shadow:0 4px 0 #92400E,0 10px 18px -6px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.7)}
 .logo b{color:#fff}
 .logo small{color:#BFDBFE}
