@@ -5,7 +5,7 @@
 /* ===== URL WEB APP GOOGLE APPS SCRIPT =====
    Tampal URL Web App (berakhir dengan /exec) DI ANTARA tanda petikan " " di bawah.
    Boleh tampal URL biasa (https://script.google.com/...) — TIDAK perlu atob / tukar kod. */
-var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyKAxFMelduo8erG1wcJx1WGu5cJ1-CP6vKVBiapaid4YBZBN0aNWvqJBHOmlUWxk8V/exec";
+var WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxpdvDbAPk2tN0uLx_v2_YF3xSPkbz5raH0rrDC--NTPFBl_QU5lYEOZnCSHhBdBmi2/exec";
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -115,7 +115,7 @@ select.tpsel.tp0{background:#fff!important;border-color:#CBD5E1!important;color:
 .mob{display:none}
 .hint{font-size:13px;color:var(--ink-2);background:var(--gold-soft);border-radius:12px;padding:10px 14px}
 /* ---------- Laporan (cetakan) ---------- */
-.sheet{background:#fff;color:#1a2b2c;width:210mm;min-height:297mm;padding:11mm 13mm 10mm;margin:0 auto 20px;box-shadow:var(--shadow);font-family:Arial,Helvetica,sans-serif;font-size:11px;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet{background:#fff;color:#1a2b2c;width:297mm;min-height:210mm;padding:11mm 13mm 10mm;margin:0 auto 20px;box-shadow:var(--shadow);font-family:Arial,Helvetica,sans-serif;font-size:11px;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .sheet .hd{display:flex;align-items:center;gap:14px;padding-bottom:9px;border-bottom:3px solid #0F2A5C;position:relative}
 .sheet .hd:after{content:"";position:absolute;left:0;right:0;bottom:-6px;border-bottom:1px solid #c9a24a}
 .sheet .hd img{width:58px;height:58px;object-fit:contain}
@@ -288,7 +288,7 @@ select.tpsel.tp0{background:#fff!important;border-color:#CBD5E1!important;color:
 .logo-up .pv img{width:100%;height:100%;object-fit:contain}
 
 /* ---------- Laporan Kreatif Sekolah Menengah (KSSMPK — Royal Navy & Gold) ---------- */
-.sheet-sm{background:#fff;color:#14213d;width:210mm;min-height:297mm;padding:10mm 12mm 10mm;margin:0 auto 20px;box-shadow:var(--shadow);font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:10.5px;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet-sm{background:#fff;color:#14213d;width:297mm;min-height:210mm;padding:10mm 12mm 10mm;margin:0 auto 20px;box-shadow:var(--shadow);font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:10.5px;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .sheet-sm .sm-top{background:linear-gradient(135deg,#14213d 0%,#1d3557 65%,#26466d 100%);color:#fff;border-radius:10px;padding:12px 16px;display:flex;align-items:center;gap:14px;border-bottom:3.5px solid #F59E0B}
 .sheet-sm .sm-top img{width:54px;height:54px;object-fit:contain;background:#fff;border-radius:10px;padding:3px}
 .sheet-sm .sm-top .sm-lg{width:54px;height:54px;border-radius:10px;background:#F59E0B;color:#14213d;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:16px;font-family:Fraunces}
@@ -338,11 +338,11 @@ select.tpsel.tp0{background:#fff!important;border-color:#CBD5E1!important;color:
 .cert-sm .sch,.cert-sm .nm,.cert-sm .sigs .mid b{color:#14213d}
 .cert-sm .ttl{background:linear-gradient(180deg,#14213d,#26466d);-webkit-background-clip:text;background-clip:text;color:transparent}
 .cert-sm td.c span{background:#14213d}
-@media print{.sheet-sm{box-shadow:none;margin:0;page-break-after:always;break-after:page;height:297mm;min-height:0;overflow:hidden;box-sizing:border-box}.sheet-sm .ul-tools button,.sheet-sm .ul-editor,.sheet-sm .ul-actions,.sheet-sm .py-btn,.sheet-sm .py-editor{display:none!important}.sheet-sm .py{padding-right:0}}
+@media print{.sheet-sm{box-shadow:none;margin:0;page-break-after:always;break-after:page;height:210mm;min-height:0;overflow:hidden;box-sizing:border-box}.sheet-sm .ul-tools button,.sheet-sm .ul-editor,.sheet-sm .ul-actions,.sheet-sm .py-btn,.sheet-sm .py-editor{display:none!important}.sheet-sm .py{padding-right:0}}
 
 
 /* ---------- Pelaporan Penuh Setiap Subjek Sekolah Menengah (KSSMPK — Executive) ---------- */
-.sheet-sub{background:#fff;color:#14213d;width:210mm;min-height:297mm;padding:10mm 12mm 10mm;margin:0 auto 20px;box-shadow:var(--shadow);font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:10.5px;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet-sub{background:#fff;color:#14213d;width:297mm;min-height:210mm;padding:10mm 12mm 10mm;margin:0 auto 20px;box-shadow:var(--shadow);font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:10.5px;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .sheet-sub .sub-kpm{background:linear-gradient(135deg,#0d1b36 0%,#183059 60%,#234575 100%);color:#fff;border-radius:12px;padding:13px 16px;display:flex;align-items:center;gap:14px;border-bottom:4px solid #F59E0B;position:relative;overflow:hidden}
 .sheet-sub .sub-kpm:after{content:"";position:absolute;right:-24px;top:-24px;width:110px;height:110px;border-radius:50%;background:radial-gradient(circle,rgba(201,150,43,.28),transparent 70%);pointer-events:none}
 .sheet-sub .sub-kpm img{width:56px;height:56px;object-fit:contain;background:#fff;border-radius:10px;padding:3px;box-shadow:0 4px 10px rgba(0,0,0,.2)}
@@ -400,7 +400,7 @@ select.tpsel.tp0{background:#fff!important;border-color:#CBD5E1!important;color:
 .sheet-sub .ed-wrap [hidden]{display:none!important}
 .sub-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
 @media print{
-  .sheet-sub{box-shadow:none;margin:0;page-break-after:always;break-after:page;height:297mm;min-height:0;overflow:hidden;box-sizing:border-box}
+  .sheet-sub{box-shadow:none;margin:0;page-break-after:always;break-after:page;height:210mm;min-height:0;overflow:hidden;box-sizing:border-box}
   .sheet-sub .ed-btn,.sheet-sub .ed-box,.sheet-sub .ul-tools button,.sheet-sub .ul-editor,.sheet-sub .ul-actions{display:none!important}
   .sheet-sub .ed-wrap{padding-right:0}
 }
@@ -529,7 +529,7 @@ select.tpsel.tp0{background:#fff!important;border-color:#CBD5E1!important;color:
   .app,.toast,.modal,.loader,#boot,.sync{display:none!important}
   #printArea{display:block}
   .sheet,.cert,.prof{box-shadow:none;margin:0;page-break-after:always;break-after:page}
-  .sheet{height:297mm;min-height:0;overflow:hidden;box-sizing:border-box}
+  .sheet{height:210mm;min-height:0;overflow:hidden;box-sizing:border-box}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 @media (max-width:980px){
@@ -2579,15 +2579,15 @@ function reportHTML(s, editable=false){
    </div><div class="ft"><span>Dijana oleh e-PBD PPKI • Pentaksiran Bilik Darjah</span><span>Dokumen sulit untuk ibu bapa / penjaga</span></div>
   </div>`;
 }
-/* Laporan Murid = satu pakej bagi setiap murid: Laporan PBD (A4 menegak) + Profil Prestasi / Spider Chart
+/* Laporan Murid = satu pakej bagi setiap murid: Laporan PBD (A4 melintang) + Profil Prestasi / Spider Chart
    (A4 melintang) + Sijil PBD (A4 melintang). Dicetak bersama mengikut susunan ini. */
 /* Kecilkan kandungan laporan supaya tidak melimpah ke muka surat kedua (tandatangan, petunjuk TP & kaki
-   laporan kekal di muka surat yang sama). Ruang kandungan = A4 297mm tolak jidar atas 11mm & ruang kaki 17mm. */
-const SHEET_MAX_PX = 269 * 96 / 25.4;
+   laporan kekal di muka surat yang sama). Ruang kandungan = A4 210mm (melintang) tolak jidar atas 11mm & ruang kaki 17mm. */
+const SHEET_MAX_PX = 182 * 96 / 25.4; // v32: 210 - 11 - 17 = 182mm
 function fitSheets(root){
   (root||document).querySelectorAll('.sheet-in').forEach(el=>{
     el.style.zoom=''; const h=el.offsetHeight;
-    if(h>SHEET_MAX_PX) el.style.zoom=String(Math.max(0.55, Math.floor(SHEET_MAX_PX/h*1000)/1000));
+    if(h>SHEET_MAX_PX) el.style.zoom=String(Math.max(0.45, Math.floor(SHEET_MAX_PX/h*1000)/1000)); // v32: lantai 0.45 supaya laporan panjang tetap muat sekeping A4 melintang
   });
 }
 /* ---------- Sijil: nama murid auto-muat dalam A4 (v30) ----------
@@ -2985,9 +2985,8 @@ function printDocs(kind, ids, onlyKod='ALL'){
   muatNamaSijilSemua(pa); // v30: nama sijil auto-muat A4 sebelum cetak
   fitSheets(pa); pa.style.cssText='';
   let ps=document.getElementById('pageStyle'); if(!ps){ps=document.createElement('style');ps.id='pageStyle';document.head.appendChild(ps);}
-  // pakej: laporan A4 menegak, spider chart & sijil A4 melintang dalam PDF yang sama
-  ps.textContent = kind==='pakej' ? '@page{size:A4 portrait;margin:0}@page land{size:A4 landscape;margin:0}#printArea .cert,#printArea .prof{page:land}'
-    : kind==='cert' ? '@page{size:A4 landscape;margin:0}' : '@page{size:A4 portrait;margin:0}';
+  // v32: SEMUA dokumen kini A4 melintang — laporan, spider chart & sijil dalam PDF yang sama
+  ps.textContent = '@page{size:A4 landscape;margin:0}';
   // Tetapkan nama fail PDF automatik (Nama Murid - Kelas - Pelaporan PBD Sesi)
   window._origDocTitle = window._origDocTitle || document.title;
   const pdfName = pdfDocTitle(list, kind, onlyKod);
